@@ -176,14 +176,14 @@ export function buildCabinFrame(root, eye) {
 }
 
 // Where the driver's eye sits (model frame), from the cockpit file's eye and its steering
-// wheel's centre: a real seat puts the eye about 0.55 m behind the wheel's centre and about
-// 0.22 m above it. The cars' files had it 0.36-0.44 m behind (the wheel and the pillars
-// filled the view, the bonnet looked short): it moves back to that, and up to that height but
-// never closer than 0.12 m to the roof.
-export const SEAT = { behind: 0.55, above: 0.22, headroom: 0.13 };
+// wheel's centre. The cars' files had it 0.36-0.44 m behind the wheel's centre (the wheel and
+// the pillars filled the view, the bonnet looked short): it moves back to about 0.5 m, a real
+// seat's distance, and never higher than 0.17 m under the roof line, so the windscreen header
+// sits near the top of the view as from a real seat.
+export const SEAT = { behind: 0.5, headroom: 0.17 };
 export function driverEye(eye, wheelCentre, roofY = Infinity) {
   if (!eye || !wheelCentre) return eye;
   const x = Math.min(eye[0], wheelCentre[0] - SEAT.behind);
-  const y = Math.max(eye[1], Math.min(wheelCentre[1] + SEAT.above, roofY - SEAT.headroom));
+  const y = Math.min(eye[1], roofY - SEAT.headroom);
   return [x, y, eye[2]];
 }

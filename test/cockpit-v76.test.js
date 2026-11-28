@@ -50,9 +50,9 @@ test('cabin frame: fitted to the glass, the body cut only inside the greenhouse'
 test('driver\'s eye: a real seat\'s distance behind and above the wheel, under the roof', () => {
   const eye = driverEye([-0.2, 1.06, -0.38], [0.18, 0.85, -0.38], 1.25);
   assert.ok(Math.abs(eye[0] - (0.18 - SEAT.behind)) < 1e-9);
-  assert.ok(Math.abs(eye[1] - Math.min(0.85 + SEAT.above, 1.25 - SEAT.headroom)) < 1e-9);
+  assert.ok(Math.abs(eye[1] - Math.min(1.06, 1.25 - SEAT.headroom)) < 1e-9);
   assert.equal(eye[2], -0.38);
-  // Never forward or lower than the file's own eye.
+  // Never forward of or higher than the file's own eye.
   assert.deepEqual(driverEye([-0.9, 1.4, 0], [0.1, 0.8, 0], 2), [-0.9, 1.4, 0]);
   // A real seat's field of view (vertical, degrees): 58 at rest.
   assert.equal(64 + COCKPIT.fov, 58);
