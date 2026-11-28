@@ -4,8 +4,8 @@
 // sites (function, file:line) by bytes per frame, and the bytes per frame in all.
 //
 //   node tools/perf/allocs.mjs [--root dir] [--view chase|cockpit] [--lowend]
-//     [--quality medium] [--seconds 15] [--fps 30] [--top 25] [--out file.json]
-import { createServer } from 'vite';
+//     [--quality medium] [--seconds 15] [--fps 30] [--top 25] [--prod] [--out file.json]
+import { createServer, preview } from 'vite';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -26,9 +26,11 @@ const OUT = arg('out', null);
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 const chromium = pw.chromium ?? pw.default.chromium;
-// The dev server (unminified modules): allocation sites keep their own names and lines.
-const server = await createServer({ root, server: { port: 4341, strictPort: false }, logLevel: 'error' });
-await server.listen();
+// The dev server (unminified modules: allocation sites keep their own names and lines), or with
+// --prod the built game (dist), whose optimised code is what a phone runs.
+const PROD = process.argv.includes('--prod');
+const server = PROD ? await preview({ root, preview: { port: 4341, strictPort: false }, logLevel: 'error' }) : await createServer({ root, server: { port: 4341, strictPort: false }, logLevel: 'error' });
+if (!PROD) await server.listen();
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--autoplay-policy=no-user-gesture-required'] });
 const context = await browser.newContext({ viewport: { width: 480, height: 216 }, isMobile: true, hasTouch: true });
 const page = await context.newPage();
@@ -112,4 +114,4 @@ const summary = { root: path.basename(root), view: VIEW, lowend: LOWEND, quality
 console.log(JSON.stringify(summary, null, 1));
 if (OUT) await writeFile(OUT, JSON.stringify(summary, null, 1));
 await browser.close();
-await server.close();
+await (PROD ? new Promise((r) => server.httpServer.close(r)) : server.close());

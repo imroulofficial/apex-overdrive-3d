@@ -73,7 +73,9 @@ export class AIDriver {
     let via = null; // 'trail' | 'main' while choosing at a fork
     let viaTrail = null;
     if (!track.forced) {
-      for (const t of track.trails) {
+      const trails = track.trails;
+      for (let i = 0; i < trails.length; i++) {
+        const t = trails[i];
         const ahead = track.delta(pr.s, t.s0);
         if (ahead > 110 || ahead < -t.length) continue;
         const ls = t.localS(pr.s);
@@ -87,7 +89,9 @@ export class AIDriver {
     if (onTrail) this.lane = clamp(this.lane, -limit, limit);
 
     // Ramps: the bold go for them, the cautious steer around partial ones.
-    for (const r of onTrail ? NO_RAMPS : track.ramps) {
+    const ramps = onTrail ? NO_RAMPS : track.ramps;
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
       const ahead = track.delta(pr.s, r.s0);
       if (ahead < 0 || ahead > 110) continue;
       const centre = (r.from + r.to) / 2;
@@ -103,8 +107,9 @@ export class AIDriver {
     let target = this.lane;
     let follow = Infinity;
     const gap = 2.8 - this.aggression * 0.6;
-    for (const other of ctx.cars) {
-      const o = other.vehicle;
+    const cars = ctx.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const o = cars[i].vehicle;
       if (o === v) continue;
       const ahead = track.delta(pr.s, o.proj.s);
       if (ahead <= 0 || ahead > 26 + speed * 0.3) continue;
@@ -139,7 +144,9 @@ export class AIDriver {
 
     // Swerve around props unless we enjoy smashing them.
     if (this.aggression < 0.7 && ctx.props && !onTrail) {
-      for (const p of ctx.props.items) {
+      const items = ctx.props.items;
+      for (let i = 0; i < items.length; i++) {
+        const p = items[i];
         if (p.state !== 'idle') continue;
         const ahead = track.delta(pr.s, p.s);
         if (ahead <= 2 || ahead > 40) continue;
