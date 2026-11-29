@@ -28,7 +28,7 @@ test('MainActivity: no native splash hold, the Meta plugin still registered befo
   assert.doesNotMatch(main, /installSplashScreen|SplashHold|LaunchSplash/);
   assert.ok(!(await exists(`${JAVA}/LaunchSplashPlugin.java`)));
   const reg = main.indexOf('registerPlugin(MetaMeasurementPlugin.class)');
-  assert.ok(reg > 0 && reg < main.indexOf('super.onCreate'));
+  assert.ok(reg > 0 && reg < main.indexOf('super.onCreate(savedInstanceState)'));
 });
 
 test('the web splash has no native handshake (v68 index.html)', async () => {
