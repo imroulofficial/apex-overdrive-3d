@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyFinish, liveryPaint } from '../garage/carPaint.js';
 import { FINISHES } from '../data/catalog.js';
 import { createVertexPbrMaterial, describeMaterial, isFlatMaterial, mergePainted, paintVertices } from '../render/vertexPbr.js';
+import { blendIntoWorld, carLookUniforms, dustWheelPart, tamePaintColor } from './carLook.js';
+
+export { ContactShadows } from './carLook.js';
 
 // Race-ready cars baked from a car rig (a track LOD of a real model, see modelLoader.js). A
 // model has dozens of meshes; on track six of them would cost hundreds of draw calls. Here
@@ -22,6 +25,10 @@ import { createVertexPbrMaterial, describeMaterial, isFlatMaterial, mergePainted
 // like the road around them), every car sits on a soft contact shadow (ContactShadows, one
 // instanced draw for the field) and head / tail lights follow the weather's light level. Only
 // the player's car casts into the shadow map; rivals rely on their contact shadow.
+//
+// v79 (race/carLook.js): paint albedo held to real lacquer levels, the local light of street
+// lamps, neon and tunnel lamps in the car's shading, dusty tyres and rims, and contact shadows
+// with a patch at every tyre.
 
 const ATLAS = Symbol('atlas');
 const WHEEL_CAPACITY = 16; // per side: up to 16 cars per factory
@@ -102,7 +109,7 @@ function bake(root, relativeTo, skip = () => false, materialMap = (m) => m, atla
       const list = buckets.get(key);
       if (target === ATLAS || target === GLASS || target === LAMP) {
         const g = normalize(withBakedColor(geo, target === ATLAS), m);
-        if (target === ATLAS) bakedPbr(paintBaked(g, describe(mat)));
+        if (target === ATLAS) dustWheelPart(bakedPbr(paintBaked(g, describe(mat))), mat);
         else if (target === GLASS) paintGlass(g, mat);
         else paintLamp(g, mat);
         // The atlas, glass and lamp materials draw both faces (DoubleSide): a double-sided part
@@ -251,7 +258,9 @@ export function createRivalPaint(color, finish = 'gloss', livery = null) {
     roughness: Math.max(0.12, f.roughness),
     clearcoat: Math.max(0.6, f.clearcoat),
     clearcoatRoughness: 0.04,
-    envMapIntensity: 1.35,
+    // v79: the same reflection strength as the world's (was 1.35: rivals shone brighter than
+    // the road, the rails and the player's car under the same sky).
+    envMapIntensity: 1,
     vertexColors: Boolean(livery),
   });
   if (livery) {
@@ -432,11 +441,11 @@ export class CarFactory {
       if (o.isMesh) for (const m of [].concat(o.material)) if (!m.transparent) m.side = THREE.FrontSide;
     });
     this.paint.side = THREE.FrontSide;
-    this.atlas = createVertexPbrMaterial({ envMapIntensity: 1.1, side });
+    this.atlas = createVertexPbrMaterial({ envMapIntensity: 1, side });
     // The same shading for the instanced wheels, as its own material: one material drawn both
     // instanced and not makes three.js rebuild its program parameters at every switch, twice
     // a frame per car (garbage the collector then has to clear mid-race).
-    this.wheelAtlas = createVertexPbrMaterial({ envMapIntensity: 1.1, side });
+    this.wheelAtlas = createVertexPbrMaterial({ envMapIntensity: 1, side });
     // Every car's glass from this factory: blended vertex colour, its alpha per pane.
     this.glass = createVertexPbrMaterial({ envMapIntensity: 1.1, transparent: true, depthWrite: false, side, forceSinglePass: true });
     this.glass.name = 'Glass';
@@ -509,7 +518,7 @@ export class CarFactory {
       for (const { geo, mat } of sliceGroups(o)) {
         if (!isFlatMaterial(mat)) flat = false;
         const g = normalize(geo, m);
-        paintBaked(g, describeMaterial(mat));
+        dustWheelPart(paintBaked(g, describeMaterial(mat)), mat);
         geos.push(g);
       }
     });
@@ -558,7 +567,20 @@ export class CarFactory {
     const paintInAtlas = lite && !player;
     const lamps = createLampMaterial(this.atlas.side);
     const atlas = { atlasMaterial: this.atlas, glassMaterial: this.glass, lampMaterial: lamps };
-    const describe = (m) => (m === this.paint ? describeMaterial(paint) : m.name === 'MirrorGlass' ? MIRROR_GLASS : describeMaterial(m));
+    // Paint folded into the atlas (lite rivals) gets the paint's albedo shoulder on the CPU.
+    const paintDesc = () => {
+      const d = describeMaterial(paint);
+      return { ...d, color: tamePaintColor(d.color) };
+    };
+    const describe = (m) => (m === this.paint ? paintDesc() : m.name === 'MirrorGlass' ? MIRROR_GLASS : describeMaterial(m));
+    // The world's light on this car (local light pools: race/carLook.js). The paint is the car's
+    // own material; the player's atlas, glass and wheels belong to the player's factory alone.
+    // (A template reused by a later factory keeps the uniforms its materials were hooked to.)
+    const look = (player && this.paint.userData.carLook) || carLookUniforms();
+    if (!paintInAtlas) blendIntoWorld(paint, look, { paint: true });
+    if (player) {
+      for (const m of [this.atlas, this.glass, this.wheelAtlas]) blendIntoWorld(m, look);
+    }
     // `baked`: this part may use its baked texture colour (cabin parts; lite rims and tyres).
     // `wheel`: a lite player's wheel part (painted rims join its atlas mesh).
     const mapFor = (baked, wheel = false) => (mat, geo) => {
@@ -571,9 +593,10 @@ export class CarFactory {
       if (isGlass(mat)) return GLASS;
       if (isFlatMaterial(mat) || (baked && geo?.attributes._bakedcolor)) return ATLAS;
       if (lite && player && !mat.transparent) {
-        if (!this.liteMats.has(mat)) this.liteMats.set(mat, liteMaterial(mat, this.made));
+        if (!this.liteMats.has(mat)) this.liteMats.set(mat, blendIntoWorld(liteMaterial(mat, this.made), look));
         return this.liteMats.get(mat);
       }
+      if (player) blendIntoWorld(mat, look);
       return mat;
     };
     // Parts with a baked colour (cabin and dash: tools/cars/lowLods.mjs) join the atlas; rims and
@@ -603,8 +626,9 @@ export class CarFactory {
     lean.add(body);
     root.add(lean);
     bake(t, t, bodySkip, materialMap, atlas, describe).forEach((mesh) => {
-      // One shadow caster per car keeps the shadow pass cheap; the paint shell is the silhouette.
-      mesh.castShadow = castShadow && (mesh.material === paint || (paintInAtlas && mesh.material === this.atlas));
+      // The car's opaque body casts (v79: the paint panels alone left most of a Blender car's
+      // silhouette, its textured Body, out of the shadow). Only the player's car is a caster.
+      mesh.castShadow = castShadow && !mesh.material.transparent && mesh.material !== lamps;
       // Every opaque part takes the sun's shadow so the car darkens with the road around it.
       mesh.receiveShadow = !mesh.material.transparent;
       body.add(mesh);
@@ -706,6 +730,7 @@ export class CarFactory {
     let hasLamps = false;
     root.traverse((o) => o.isMesh && o.material === lamps && (hasLamps = true));
     visual.lamps = hasLamps ? lamps.userData.lamps : null;
+    visual.look = paintInAtlas ? null : look;
     visual.cabin = cabin; // the cabin parts of the player car (interior, driver, glass, steering wheel)
     visual.steerPart = steer;
     visual.footprint = this.footprint;
@@ -897,74 +922,5 @@ export class CarVisual {
       else this.flameMat.color.copy(c?.blue ?? BLUE);
       this.flameMat.color.multiplyScalar(FLAME.hdr);
     }
-  }
-}
-
-// Soft contact shadows under every car: one InstancedMesh of dark, blurred ovals on the
-// road (multiplied in, never lit), so cars sit on the asphalt instead of floating over it
-// where the sun's shadow map is coarse or the car is in shade. Airborne cars shrink and
-// fade their shadow with height.
-function contactTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(0,0,0,0.78)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.5)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
-export class ContactShadows {
-  constructor(capacity = 16) {
-    const geo = new THREE.PlaneGeometry(1, 1);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      map: contactTexture(),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.MultiplyBlending,
-      premultipliedAlpha: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      toneMapped: false,
-    });
-    // Multiply blending reads the colour; turn the texture's alpha into "how dark".
-    mat.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor = vec4( vec3( 1.0 - gl_FragColor.a ), 1.0 );');
-    };
-    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
-    this.mesh.count = 0;
-    this.mesh.name = 'contact-shadows';
-    this.m = new THREE.Matrix4();
-    this.q = new THREE.Quaternion();
-    this.e = new THREE.Euler(0, 0, 0, 'YZX');
-    this.p = new THREE.Vector3();
-    this.s = new THREE.Vector3();
-  }
-
-  // `racers` carry { visual, vehicle }; the shadow lies on the road under each car.
-  sync(racers) {
-    let n = 0;
-    for (const r of racers) {
-      const v = r.vehicle;
-      const fp = r.visual?.footprint;
-      if (!v || !fp || n >= this.mesh.instanceMatrix.count) continue;
-      const lift = Math.max(0, v.pos.y - (v.groundY ?? v.pos.y));
-      const k = Math.max(0, 1 - lift / 4);
-      if (k <= 0) continue;
-      this.e.set(0, v.heading, v.pitch);
-      this.q.setFromEuler(this.e);
-      this.p.set(v.pos.x, v.pos.y - lift + 0.03, v.pos.z);
-      this.s.set(fp.length * 1.12 * (0.6 + 0.4 * k), 1, fp.width * 1.25 * (0.6 + 0.4 * k));
-      this.mesh.setMatrixAt(n++, this.m.compose(this.p, this.q, this.s));
-    }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }

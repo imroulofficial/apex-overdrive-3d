@@ -3,7 +3,8 @@
 // Graphics Auto vs a manually chosen Graphics: High. (v78: no cockpit, window or mirror shots.)
 //
 //   npm run build && node tools/qa/carShots.mjs [--out dir] [--cars id,...] [--only set,...]
-//     sets: garage, day, night, lowend, lowhigh, medium
+//     [--root dir]  sets: garage, day (ec-01), alpine (as-01), dusk (as-04), night (nc-01),
+//     lowend, lowhigh, medium
 //
 // Races are stepped by hand at 30 FPS (r.update; only the last frames are drawn), as
 // tools/qa/hudShots.mjs, so every shot is taken at a known race time.
@@ -13,21 +14,22 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../..');
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
+// --root serves another checkout's dist/ (e.g. a v78 worktree) for side-by-side shots.
+const root = path.resolve(arg('root', path.resolve(here, '../..')));
 const OUT = path.resolve(arg('out', path.join(root, 'qa-shots/cars')));
 const CARS = arg('cars', 'rp1-vanta,kz-kestrel,sv-stallion,rb-ridgeback,ag-aurelia,mz-monza,tm-tempesta,rpx-hyperion').split(',');
 const ONLY = arg('only', null)?.split(',');
-const SETS = ['garage', 'day', 'night', 'lowend', 'lowhigh', 'medium'].filter((s) => !ONLY || ONLY.includes(s));
+const SETS = ['garage', 'day', 'alpine', 'dusk', 'night', 'lowend', 'lowhigh', 'medium'].filter((s) => !ONLY || ONLY.includes(s));
 const [W, H, DPR] = [915, 412, 1.5];
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 const chromium = pw.chromium ?? pw.default.chromium;
 await mkdir(OUT, { recursive: true });
-const server = await preview({ root, preview: { port: 4367, strictPort: false }, logLevel: 'error' });
+const server = await preview({ root, preview: { port: Number(arg('port', 4367)), strictPort: false }, logLevel: 'error' });
 const url = `${server.resolvedUrls.local[0]}?debug`;
 const LOWEND_GPU = () => {
   for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
@@ -140,6 +142,8 @@ for (const car of CARS) {
         const opts = {
           medium: { stage: 'ec-01', quality: 'medium' },
           day: { stage: 'ec-01', quality: 'high' },
+          alpine: { stage: 'as-01', quality: 'high' },
+          dusk: { stage: 'as-04', quality: 'high' },
           night: { stage: 'nc-01', quality: 'high' },
           lowend: { stage: 'ec-01' },
           lowhigh: { stage: 'ec-01', quality: 'high', manual: true },

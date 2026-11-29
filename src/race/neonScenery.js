@@ -1059,6 +1059,9 @@ export function buildNeonScenery(scene, renderer, track, def, quality, env = nul
     terrain: { meshes: [groundMesh], sample: (x, z) => ({ h: ground(x, z) }), gorge: null },
     waterNormals,
     groundMaterial: groundMat,
+    // Where the street lights, billboards and overpass neon pool on the road (race/carLook.js
+    // lights the cars driving through them).
+    lightPools: pools,
     applyWeather(w) {
       sunDirection(w.sun, sunDir);
       aimLight();

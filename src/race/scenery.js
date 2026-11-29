@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLightTint } from './carLook.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise2D, fbm, mulberry32, smoothstep } from './noise.js';
 import { grassTexture, rockTexture } from '../render/textures.js';
@@ -1167,9 +1168,15 @@ export function buildScenery(scene, renderer, track, def, quality, env = null) {
       env.add(envSky);
       const basic = (color) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(envLight) });
       env.add(new THREE.Mesh(ocean.geometry, basic(oceanU.deep.value.clone().lerp(oceanU.shallow.value, 0.4))));
-      const land = basic(0x587a3c);
+      // v79: land and leaves in the light of this weather (race/carLook.js worldLightTint).
+      const tint = worldLightTint(sun, hemi, sunDir);
+      // The proxy land is the grass as lit (olive under the sky's haze), not pure green: a raw
+      // green rim on every bonnet was the strongest tell of a pasted-on car.
+      const grass = new THREE.Color(0x587a3c);
+      const gl = grass.r * 0.2126 + grass.g * 0.7152 + grass.b * 0.0722;
+      const land = basic(grass.lerp(new THREE.Color(gl, gl * 0.95, gl * 0.8), 0.45).multiply(tint));
       for (const m of terrain.meshes) env.add(new THREE.Mesh(m.geometry, land));
-      const leaves = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(envLight, envLight, envLight) });
+      const leaves = new THREE.MeshBasicMaterial({ vertexColors: true, color: tint.clone().multiplyScalar(envLight) });
       // Textured (photo) vegetation keeps its maps and cut-outs in the reflections.
       const unlit = new Map();
       const proxy = (mat) => {
