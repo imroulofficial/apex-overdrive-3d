@@ -205,57 +205,22 @@ export function sunShadowLevel(w) {
 // shadow gets a footprint that leans away from the sun and stretches with the sun's height.
 // ---------------------------------------------------------------------------
 
-function footprintTexture() {
-  const W = 128;
-  const H = 64;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-  const img = g.createImageData(W, H);
-  // Rounded rectangle at 70 % of the quad, darkness fading over the rest (smooth both ways).
-  const hx = 0.36;
-  const hz = 0.3;
-  const rad = 0.16;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const u = Math.abs((x + 0.5) / W - 0.5);
-      const v = Math.abs((y + 0.5) / H - 0.5);
-      const qx = Math.max(0, u - (hx - rad));
-      const qy = Math.max(0, v - (hz - rad));
-      const dist = Math.hypot(qx, qy) - rad; // < 0 inside
-      const t = THREE.MathUtils.clamp((dist + 0.12) / 0.26, 0, 1);
-      const a = (1 - t * t * (3 - 2 * t)) * (0.85 - 0.25 * Math.min(1, Math.max(0, -dist) / 0.2));
-      const o = (y * W + x) * 4;
-      img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
-      img.data[o + 3] = Math.round(a * 255);
-    }
-  }
-  g.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.name = 'contact-footprint';
-  return tex;
-}
+// The shapes are computed in the shader from the quad's own uv (no textures to upload):
+// a rounded rectangle for a car's footprint, an ellipse for a tyre patch.
+const SHAPES = {
+  footprint: /* glsl */ `
+    vec2 q = abs( vShape - 0.5 );
+    vec2 e = max( q - vec2( 0.4 - 0.12, 0.35 - 0.12 ), 0.0 );
+    float dist = length( e ) - 0.12;
+    float a = 0.9 * ( 1.0 - smoothstep( -0.07, 0.1, dist ) );`,
+  tyre: /* glsl */ `
+    float r = length( ( vShape - 0.5 ) * 2.0 );
+    float a = 0.95 * ( 1.0 - smoothstep( 0.15, 1.0, r ) );`,
+};
 
-function tyreTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 32;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(16, 16, 1, 16, 16, 16);
-  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-  grad.addColorStop(0.45, 'rgba(255,255,255,0.7)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  const tex = new THREE.CanvasTexture(c);
-  tex.name = 'contact-tyre';
-  return tex;
-}
-
-// A multiply decal: the texture's alpha times the instance's darkness (instance colour, red).
-function multiplyMaterial(map) {
+// A multiply decal: the shape's coverage times the instance's darkness (instance colour, red).
+function multiplyMaterial(shape) {
   const mat = new THREE.MeshBasicMaterial({
-    map,
     transparent: true,
     depthWrite: false,
     blending: THREE.MultiplyBlending,
@@ -266,16 +231,19 @@ function multiplyMaterial(map) {
     fog: false,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor = vec4( vec3( 1.0 - gl_FragColor.a * gl_FragColor.r ), 1.0 );');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vShape;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvShape = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vShape;')
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n{${SHAPES[shape]}\n  gl_FragColor = vec4( vec3( 1.0 - a * vColor.r ), 1.0 );\n}`);
   };
-  mat.customProgramCacheKey = () => 'contact-multiply';
+  mat.customProgramCacheKey = () => `contact-${shape}`;
   return mat;
 }
 
-function batch(map, capacity, name) {
+function batch(shape, capacity, name) {
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.InstancedMesh(geo, multiplyMaterial(map), capacity);
+  const mesh = new THREE.InstancedMesh(geo, multiplyMaterial(shape), capacity);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
   mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -298,8 +266,8 @@ export class ContactShadows {
   constructor(capacity = 16) {
     this.mesh = new THREE.Group();
     this.mesh.name = 'contact-shadows';
-    this.body = batch(footprintTexture(), capacity, 'contact-footprints');
-    this.tyres = batch(tyreTexture(), capacity * 4, 'contact-tyres');
+    this.body = batch('footprint', capacity, 'contact-footprints');
+    this.tyres = batch('tyre', capacity * 4, 'contact-tyres');
     this.mesh.add(this.body, this.tyres);
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
@@ -316,7 +284,6 @@ export class ContactShadows {
   dispose() {
     for (const b of [this.body, this.tyres]) {
       b.geometry.dispose();
-      b.material.map.dispose();
       b.material.dispose();
       b.dispose();
     }
@@ -362,20 +329,24 @@ export class ContactShadows {
       const across = this.sun.x * -fz + this.sun.z * fx;
       this.e.set(root.rotation.x, heading, root.rotation.z);
       this.q.setFromEuler(this.e);
-      const ground = v.pos.y - lift;
-      this.p.set(v.pos.x + this.sun.x * len * 0.5, ground + 0.03, v.pos.z + this.sun.z * len * 0.5);
+      // The road the car's tyres stand on as drawn (the ride rays, CarVisual.suspend), not the
+      // physics height: the drawn road sits a few centimetres higher and hid the shadows.
+      const g9 = vis.ground;
+      const rays = vis.ride?.init && g9;
+      const ground = rays ? (g9[0] + g9[1] + g9[2] + g9[3]) / 4 : v.pos.y - lift;
+      this.p.set(v.pos.x + this.sun.x * len * 0.5, ground + 0.04, v.pos.z + this.sun.z * len * 0.5);
       const grow = 0.6 + 0.4 * k;
-      this.s.set((fp.length * 1.08 + Math.abs(along) * len) * grow, 1, (fp.width * 1.16 + Math.abs(across) * len) * grow);
+      // The quad is a little larger than the car: the shape's soft edge spills ~20 cm past the body.
+      this.s.set((fp.length * 1.25 + Math.abs(along) * len) * grow, 1, (fp.width * 1.42 + Math.abs(across) * len) * grow);
       body.setMatrixAt(n, this.m.compose(this.p, this.q, this.s));
       const dark = (CONTACT_SHADOW.ao + (sunLean ? CONTACT_SHADOW.sun * this.sun.level * (1 - cover) : 0)) * k;
       body.instanceColor.setXYZ(n, dark, dark, dark);
       n++;
       // A dark patch where each tyre meets the road.
-      const ground9 = vis.ground;
       for (const w of vis.wheels) {
         if (t >= tyres.instanceMatrix.count) break;
         w.wheel.getWorldPosition(this.w);
-        const y = vis.ride?.init && ground9 ? ground9[w.point] : ground;
+        const y = rays ? g9[w.point] : ground;
         const rad = w.radius || vis.wheelRadius || 0.33;
         this.p.set(this.w.x, y + 0.035, this.w.z);
         this.s.set(rad * 2.5 * grow, 1, rad * 1.5 * grow);
