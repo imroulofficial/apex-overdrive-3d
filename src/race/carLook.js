@@ -95,7 +95,7 @@ export function dustWheelPart(g, mat) {
       col.setXYZ(i, t.r * k, t.g * k, t.b * k);
       pbr.setXY(i, Math.max(pbr.getX(i), TYRE.roughness), 0);
     }
-  } else if (/rim|wheel/i.test(name)) {
+  } else if (/(^|[^a-z])rims?([^a-z]|$)/i.test(name)) {
     const d = RIM.dust;
     const a = RIM.amount;
     for (let i = 0; i < col.count; i++) {
