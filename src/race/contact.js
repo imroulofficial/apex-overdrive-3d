@@ -159,7 +159,7 @@ export function pointInBox(x, z, bx, bz, bh, bhl, bhw, margin = 0) {
 //   maxPush      the most overlap resolved per step (m), shared by inverse mass
 //   separate     the speed (m/s per metre of overlap, at most `maxSeparate`) two cars still
 //                inside each other drift apart at, so they never stick
-export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.35, maxSpin: 0.9, maxPush: 0.8, separate: 4, maxSeparate: 1.5 };
+export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.15, maxSpin: 0.5, maxPush: 0.8, separate: 4, maxSeparate: 1.5 };
 const clampSpin = (w) => Math.max(-CONTACT.maxSpin, Math.min(CONTACT.maxSpin, w));
 const massOf = (v) => v.mass ?? 1500;
 const inertiaOf = (v) => v.inertia ?? (massOf(v) * (4 * v.size.halfLength ** 2 + 4 * v.size.halfWidth ** 2)) / 12;

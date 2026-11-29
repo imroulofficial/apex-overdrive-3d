@@ -51,7 +51,7 @@ export function personalityFor(aggression = 0.5) {
 // What a mistake does while it lasts: seconds, extra corner speed carried in, how far to the
 // outside of the corner the line goes (share of the lane limit), steering wobble.
 export const MISTAKES = {
-  late: { time: 1.6, pace: 1.07, wide: 0.5, wobble: 0.1, look: 25 },
+  late: { time: 1.6, pace: 1.045, wide: 0.5, wobble: 0.1, look: 40 },
   wide: { time: 1.8, pace: 1.04, wide: 1.0, wobble: 0, look: 60 },
   slide: { time: 0.9, pace: 1.0, wide: 0.2, wobble: 0.38, look: 60 },
   apex: { time: 1.6, pace: 0.96, wide: 0.75, wobble: 0, look: 60 },
@@ -113,7 +113,9 @@ export class AIDriver {
     const P = this.persona;
     const L = this.level;
     const spread = P.brakeSpread * L.consistency;
-    this.cornerPace = 1 + (this.rand() * 2 - 1) * spread;
+    // Mostly a touch early on the brakes, now and then a little late (never far over the limit:
+    // that is what the late-braking mistake is for).
+    this.cornerPace = 1 + (0.3 - this.rand() * 1.5) * spread;
     this.lineOffset = (this.rand() * 2 - 1) * P.lineError * L.consistency;
     if (!this.mistake && this.rand() < P.mistakes * L.mistakes) {
       let r = this.rand();
@@ -167,7 +169,14 @@ export class AIDriver {
     }
     // Running out of road: whatever went wrong, the driver catches it at the edge of the tarmac
     // (a lift and the line back in), so a mistake costs time but never ends on the verge.
-    const atEdge = !onTrail && !v.zone && Math.abs(pr.d) > track.halfWidth - 1.0;
+    // (Looks 0.6 s ahead along the car's sideways drift, so the catch comes before the edge.)
+    let atEdge = false;
+    if (!onTrail && !v.zone) {
+      const ef = this._ef || (this._ef = {});
+      track.frame(pr.s, ef);
+      const drift = v.vel.x * ef.rx + v.vel.y * ef.rz;
+      atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.0 && drift * pr.d > 0;
+    }
     if (atEdge) this.mistake = null;
 
     // Corners: each one gets its own braking point, line and maybe a mistake.
@@ -298,7 +307,13 @@ export class AIDriver {
       }
     }
     // A mistake takes the line to the outside of the corner.
-    if (this.mistake) target = clamp(target + this.mistakeDir * this.mistake.wide * limit, -limit - 0.8, limit + 0.8);
+    if (this.mistake) target = clamp(target + this.mistakeDir * this.mistake.wide * limit, -limit, limit);
+    // Heading for the edge: the line goes back in at once (no reaction delay for this one).
+    if (atEdge) {
+      const side = Math.sign(pr.d);
+      target = side * Math.min(target * side, limit - 1);
+      this.avoid = side * Math.min(this.avoid * side, limit - 0.5);
+    }
     // The line follows the plan at the driver's speed of reaction.
     this.avoid += (target - this.avoid) * Math.min(1, dt / (0.18 + 0.9 * P.reaction * L.reaction));
 
@@ -326,7 +341,7 @@ export class AIDriver {
     const wobble = 1 + Math.sin(ctx.time * 0.09 + this.wobblePhase) * P.wobble;
     let want = Math.min(profile, v.params.topSpeed * 1.2) * this.skill * L.pace * this.cornerPace * wobble;
     if (this.mistake) want *= this.mistake.pace;
-    if (atEdge) want = Math.min(want, speed * 0.96);
+    if (atEdge) want = Math.min(want, speed * 0.94);
     if (this.recoverT > 0) want *= 1 - 0.12 * Math.min(1, this.recoverT / Math.max(0.1, P.recover));
     // Reaction: a slower corner is registered a moment late (a faster one at once).
     const lag = P.reaction * L.reaction;

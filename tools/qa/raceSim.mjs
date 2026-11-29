@@ -176,12 +176,27 @@ export function runStage(stage, playerCarId, botName, seed) {
     for (const r of active) {
       for (const e of r.vehicle.events) {
         if (e.type === 'bump') {
+          r.lastBump = time;
           stats2.bumps += 0.5;
           if (r.isPlayer) stats2.playerBumps += 1;
         } else if (r.isPlayer && (e.type === 'driftStart' || e.type === 'perfectExit' || e.type === 'blue' || e.type === 'pulse')) stats2[e.type] = (stats2[e.type] ?? 0) + 1;
         else if (!r.isPlayer && e.type === 'blue') stats2.rivalBlue = (stats2.rivalBlue ?? 0) + 1 / (n - 1);
       }
       r.vehicle.events.length = 0;
+    }
+    // Cars off the edge of the tarmac (the verge, between the road and the wall), and how many
+    // of those frames came within 1.5 s of a knock from another car.
+    for (const r of active) {
+      const v = r.vehicle;
+      if (v.airborne || v.trail || v.zone || Math.abs(v.proj.d) < track.halfWidth + 0.5) continue;
+      stats2.verge = (stats2.verge ?? 0) + DT;
+      if (r.isPlayer) stats2.vergePlayer = (stats2.vergePlayer ?? 0) + DT;
+      if (process.env.VERGE_DEBUG && !r.isPlayer) {
+        const a = r.ai;
+        const key = [a.mistakeKind && a.mistake ? a.mistakeKind : '-', a.passSide ? 'pass' : '-', a.defendT > 0 ? 'def' : '-', a.recoverT > 0 ? 'rec' : '-', Math.round(v.proj.s / 50) * 50].join(' ');
+        (globalThis.VD ??= new Map()).set(key, (globalThis.VD.get(key) ?? 0) + DT);
+      }
+      if (time - (r.lastBump ?? -9) < 1.5) stats2.vergeBump = (stats2.vergeBump ?? 0) + DT;
     }
     time += DT;
     if (process.env.TRACE && Math.abs(time % 10) < DT) console.error(time.toFixed(0), racers.map((r) => `${r.isPlayer ? 'P' : r.id}:${Math.round(r.dist)}/${Math.round(r.vehicle.forward * 3.6)}${r.vehicle.surface[0]}`).join(' '));
@@ -245,8 +260,8 @@ async function main() {
     for (let k = 0; k < RUNS; k++) res.push({ car: cars[k % 2], ...runStage(st, cars[k % 2], BOT, SEED * 1000 + st.index * 37 + k) });
     const wins = res.filter((r) => r.position === 1).length;
     const podiums = res.filter((r) => r.position <= 3).length;
-    out.stages[st.stageId] = { mode: st.gameMode, band: BANDS[st.chapterId], wins, podiums, runs: RUNS, pos: res.map((r) => r.position), gap: +(res.reduce((a, r) => a + r.gap, 0) / RUNS).toFixed(2), bumps: +(res.reduce((a, r) => a + r.playerBumps, 0) / RUNS).toFixed(1), recov: res.reduce((a, r) => a + r.recoveries, 0) };
-    console.log(st.stageId, st.gameMode.padEnd(11), `${wins}/${RUNS}`, res.map((r) => r.position).join(''), 'gap', out.stages[st.stageId].gap, 'bumps', out.stages[st.stageId].bumps, 'recov', out.stages[st.stageId].recov);
+    out.stages[st.stageId] = { mode: st.gameMode, band: BANDS[st.chapterId], wins, podiums, runs: RUNS, pos: res.map((r) => r.position), gap: +(res.reduce((a, r) => a + r.gap, 0) / RUNS).toFixed(2), bumps: +(res.reduce((a, r) => a + r.playerBumps, 0) / RUNS).toFixed(1), recov: res.reduce((a, r) => a + r.recoveries, 0), verge: +res.reduce((a, r) => a + (r.verge ?? 0), 0).toFixed(1), vergeBump: +res.reduce((a, r) => a + (r.vergeBump ?? 0), 0).toFixed(1), vergePlayer: +res.reduce((a, r) => a + (r.vergePlayer ?? 0), 0).toFixed(1) };
+    console.log(st.stageId, st.gameMode.padEnd(11), `${wins}/${RUNS}`, res.map((r) => r.position).join(''), 'gap', out.stages[st.stageId].gap, 'bumps', out.stages[st.stageId].bumps, 'recov', out.stages[st.stageId].recov, 'verge', out.stages[st.stageId].verge, out.stages[st.stageId].vergeBump, out.stages[st.stageId].vergePlayer);
   }
   const bands = {};
   for (const s of Object.values(out.stages)) {
@@ -261,3 +276,4 @@ async function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (globalThis.VD) console.error([...globalThis.VD].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${k}: ${v.toFixed(1)}`).join("\n"));

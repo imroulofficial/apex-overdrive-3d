@@ -767,11 +767,11 @@ export class Vehicle {
         else if (vF < 10) this.endDrift('slow');
       }
     } else {
-      // In the air: keep momentum, a little air control; the air drags (no engine to cover it).
+      // In the air: keep momentum, a little air control. No extra air drag here: every ramp
+      // and gap is built for the v79 flight, so a jump lands where it always did.
       this.yawRate += (-steer * 0.5 - this.yawRate) * Math.min(1, dt * 3);
       this.heading += this.yawRate * dt;
-      const sp = this.speed;
-      this.vel.multiplyScalar(1 - 0.02 * dt - (sp > 1 ? (this.dragAt(sp) / sp) * dt : 0));
+      this.vel.multiplyScalar(1 - 0.02 * dt);
       this.transfer(0, 0, dt);
       fx = Math.cos(this.heading);
       fz = -Math.sin(this.heading);
