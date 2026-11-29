@@ -1,8 +1,8 @@
 # Car model credits
 
 From `tools/models/manifest.json`. Since versionCode 75 the files here are the studio's Blender
-builds of the original designs (tools/cars on the pilot/cars branch), each with its own
-`_cockpit.glb` driver-view cabin.
+builds of the original designs (tools/cars on the pilot/cars branch). The `_cockpit.glb`
+driver-view cabins listed below were removed in versionCode 78 (no cockpit view).
 
 - **rp1-vanta** (`rp1_vanta.glb`, `rp1_vanta_drive.glb`, `rp1_vanta_race.glb`, `rp1_vanta_cockpit.glb`): "Electric crossover (New Car 3)" by Red Pen Studio (AI-generated original model), Original model owned by Red Pen Studio, clean IP (confirmed by the studio on 2026-10-23). Source: New Car.zip supplied by Red Pen Studio, New Car 3.glb. Changes: remastered in Blender from the original source (welded, wheels rebuilt as separate nodes with uprights, smoothed glass/lamp/trim borders), own driver-view cabin, showroom/drive/rival LODs, textures in WebP, meshopt-compressed (versionCode 75).
 - **kz-kestrel** (`kz_kestrel.glb`, `kz_kestrel_drive.glb`, `kz_kestrel_race.glb`, `kz_kestrel_cockpit.glb`): "Rally coupe (New Car 6)" by Red Pen Studio (AI-generated original model), Original model owned by Red Pen Studio, clean IP (confirmed by the studio on 2026-10-23). Source: New Car.zip supplied by Red Pen Studio, New Car 6.glb. Changes: rebuilt in Blender on the original design (body, paint, glass, lenses, interior, four wheels with uprights), own driver-view cabin, showroom/drive/rival LODs, textures in WebP, meshopt-compressed (versionCode 75).

@@ -1,7 +1,6 @@
 // Headless screenshots of every car, versionCode 75 (SwiftShader): the garage (Factory Livery,
-// a bought paint, a swap rim), a race in Chase by day and night, the car's own cockpit by day
-// and night, the door windows down (tapped on the HUD's window button), the live mirror, and
-// the low-end GPU on Graphics Auto vs a manually chosen Graphics: High.
+// a bought paint, a swap rim), a race in Chase and Hood by day and night, and the low-end GPU on
+// Graphics Auto vs a manually chosen Graphics: High. (v78: no cockpit, window or mirror shots.)
 //
 //   npm run build && node tools/qa/carShots.mjs [--out dir] [--cars id,...] [--only set,...]
 //     sets: garage, day, night, lowend, lowhigh, medium
@@ -113,20 +112,7 @@ const frames = (page, n = 3) =>
 const state = (page) =>
   page.evaluate(() => {
     const r = window.__app.race;
-    const c = r.cockpit;
-    const hud = document.querySelector('#race-hud');
-    const btn = document.querySelector('#rh-win');
-    return {
-      view: r.chase.view,
-      cockpit: c?.constructor?.name,
-      tier: c?.tier,
-      liveMirror: c?.liveMirror,
-      quality: window.__garage.qualityLevel,
-      windows: +r.windows.level.toFixed(2),
-      button: btn ? getComputedStyle(btn).display !== 'none' : null,
-      pressed: btn?.getAttribute('aria-pressed'),
-      hudWindows: hud?.dataset.windows,
-    };
+    return { view: r.chase.view, lite: r.liteCars, quality: window.__garage.qualityLevel };
   });
 
 for (const car of CARS) {
@@ -149,57 +135,20 @@ for (const car of CARS) {
           const info = await page.evaluate(() => ({ colour: `#${window.__garage.car.paintMaterial.color.getHexString()}`, rim: window.__garage.car.rim }));
           await shot(page, car, name, info);
         }
-      } else if (set === 'medium') {
-        // Graphics: Medium on a normal GPU (most touch phones): the driver view, then the chase view.
-        await race(page, { car, stage: 'ec-01', view: 'cockpit', quality: 'medium' });
-        await shot(page, car, 'medium-cockpit', await state(page));
+      } else {
+        // Hood first, then Chase through the HUD's own camera key.
+        const opts = {
+          medium: { stage: 'ec-01', quality: 'medium' },
+          day: { stage: 'ec-01', quality: 'high' },
+          night: { stage: 'nc-01', quality: 'high' },
+          lowend: { stage: 'ec-01' },
+          lowhigh: { stage: 'ec-01', quality: 'high', manual: true },
+        }[set];
+        await race(page, { car, view: 'hood', ...opts });
+        await shot(page, car, `${set}-hood`, await state(page));
         for (let i = 0; i < 3 && (await page.evaluate(() => window.__app.state.settings.cameraView)) !== 'chase'; i++) await page.keyboard.press('KeyC');
         await frames(page, 30);
-        await shot(page, car, 'medium-chase', await state(page));
-      } else if (set === 'day') {
-        await race(page, { car, stage: 'ec-01', view: 'cockpit', quality: 'high' });
-        await shot(page, car, 'cockpit-day', await state(page));
-        // The window button, tapped like a finger, then the windows animate down.
-        const btn = page.locator('#rh-win');
-        if (await btn.isVisible()) {
-          await btn.tap();
-          await frames(page, 40);
-          await shot(page, car, 'window-open', await state(page));
-          await btn.tap();
-          await frames(page, 40);
-        } else report.push({ car, name: 'window-open', skipped: 'no window button (car without door windows)', ...(await state(page)) });
-        // The live mirror up close: the driver's camera narrowed onto the middle mirror.
-        await page.evaluate(() => {
-          const r = window.__app.race;
-          const c = r.cockpit;
-          const inner = c.group.children[0]?.children[0];
-          const target = c.mirrorAt.clone().applyMatrix4(inner?.matrixWorld ?? c.group.matrixWorld);
-          r.camera.lookAt(target);
-          r.camera.fov = 24;
-          r.camera.updateProjectionMatrix();
-          c.renderMirror?.(r.renderer, r.scene, true);
-          r.renderer.render(r.scene, r.camera);
-        });
-        await shot(page, car, 'mirror', await state(page));
-        // Back to Chase through the HUD's own camera key.
-        for (let i = 0; i < 3 && (await page.evaluate(() => window.__app.state.settings.cameraView)) !== 'chase'; i++) await page.keyboard.press('KeyC');
-        await frames(page, 30);
-        await shot(page, car, 'chase-day', await state(page));
-      } else if (set === 'night') {
-        await race(page, { car, stage: 'nc-01', view: 'cockpit', quality: 'high' });
-        await shot(page, car, 'cockpit-night', await state(page));
-        for (let i = 0; i < 3 && (await page.evaluate(() => window.__app.state.settings.cameraView)) !== 'chase'; i++) await page.keyboard.press('KeyC');
-        await frames(page, 30);
-        await shot(page, car, 'chase-night', await state(page));
-      } else if (set === 'lowend') {
-        await race(page, { car, stage: 'ec-01', view: 'cockpit' });
-        await shot(page, car, 'lowend-auto', await state(page));
-        for (let i = 0; i < 3 && (await page.evaluate(() => window.__app.state.settings.cameraView)) !== 'chase'; i++) await page.keyboard.press('KeyC');
-        await frames(page, 30);
-        await shot(page, car, 'lowend-chase', await state(page));
-      } else if (set === 'lowhigh') {
-        await race(page, { car, stage: 'ec-01', view: 'cockpit', quality: 'high', manual: true });
-        await shot(page, car, 'lowend-graphics-high', await state(page));
+        await shot(page, car, `${set}-chase`, await state(page));
       }
     });
   }

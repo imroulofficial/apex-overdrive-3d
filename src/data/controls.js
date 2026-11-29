@@ -8,10 +8,10 @@ export const DEFAULT_CONTROLS = 'touch';
 // Race camera views, cycled by the HUD camera button (or C) and kept in settings.cameraView.
 //   chase  Dynamic Chase Cam: trails the direction of travel, widens with speed (default)
 //   close  Close Follow Cam: low and tight behind the bumper
-//   cockpit  Driver View: inside the shared cockpit, looking straight ahead, wheel and gauges
-//            live (race/cockpit.js). It replaced the old Hood view in versionCode 72.
-export const CAMERA_VIEWS = ['chase', 'close', 'cockpit'];
+//   hood   Hood / Bumper View: on the nose, locked to the car (as in versionCode 68)
+export const CAMERA_VIEWS = ['chase', 'close', 'hood'];
 export const DEFAULT_CAMERA = 'chase';
-export const CAMERA_LABELS = { chase: 'Chase cam', close: 'Close follow', cockpit: 'Cockpit view' };
-// Saved views that no longer exist, and the view that took their place.
-export const CAMERA_RENAMED = { hood: 'cockpit', driver: 'cockpit' };
+export const CAMERA_LABELS = { chase: 'Chase cam', close: 'Close follow', hood: 'Hood view' };
+// Saved views that no longer exist, and the view that took their place (versionCode 78: the
+// driver / cockpit view of versionCodes 71-77 is gone, its saves go back to the hood view).
+export const CAMERA_RENAMED = { cockpit: 'hood', driver: 'hood' };

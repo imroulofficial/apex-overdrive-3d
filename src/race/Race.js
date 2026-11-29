@@ -9,16 +9,11 @@ import { SmashProps } from './props.js';
 import { Vehicle, statsToParams, NITRO } from './vehicle.js';
 import { DriftChain } from './driftChain.js';
 import { AIDriver } from './ai.js';
-import { CarFactory, ContactShadows, FLAME, LIGHTS, PLAYER_CABIN, PLAYER_FRONT, PLAYER_MIRRORS, clearCabinClip } from './raceCars.js';
+import { CarFactory, ContactShadows, FLAME, LIGHTS } from './raceCars.js';
 import { carById } from '../data/cars.js';
-import { loadCar, loadCarCockpit } from '../assets/modelLoader.js';
+import { loadCar } from '../assets/modelLoader.js';
 import { shownPaintColor } from '../garage/carPaint.js';
-import { ChaseCamera } from './chaseCamera.js';
-import { Cockpit, gearGlyph } from './cockpit.js';
-import { CarCockpit } from './carCockpit.js';
-import { cockpitTier, loadCockpitAsset } from './cockpitAsset.js';
-import { tunnelShade } from './alpineSetPieces.js';
-import { Gearbox } from '../audio/gearbox.js';
+import { ChaseCamera, HOOD_SPAN } from './chaseCamera.js';
 import { Particles, SkidMarks, SpeedLines, softDotTexture } from './effects.js';
 import { mulberry32 } from './noise.js';
 import { ModeProps } from './modeProps.js';
@@ -91,7 +86,7 @@ const puff = (color, size, life, grow, alpha) => {
 const SCENERY = { coast: buildScenery, alpine: buildAlpineScenery, neon: buildNeonScenery };
 
 export class Race {
-  // lowEnd: a low-end GPU (render/gpuTier.js), which gets the low cockpit tier.
+  // lowEnd: a low-end GPU (render/gpuTier.js), which gets the lite cars on Graphics Auto.
   constructor(renderer, def, { onFps, lowEnd = false } = {}) {
     this.renderer = renderer;
     this.def = def;
@@ -119,18 +114,10 @@ export class Race {
     this.manual = manual;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(64, 1, 0.3, 3200);
-    this.camera.layers.enable(1); // the cockpit (race/cockpit.js) lives on layer 1
-    this.camera.layers.enable(2); // the player's car (the cockpit mirrors never see it)
     this.scene.add(this.camera);
     this.track = new Track(this.def);
-    // The cabin for this GPU and graphics level (race/cockpitAsset.js): the car's own cockpit
-    // model (race/carCockpit.js), fetched while the world builds; the warm-up uploads it with
-    // everything else, so switching to the cockpit mid-race never compiles or uploads anything.
-    this.cockpitTier = cockpitTier({ lowEnd: this.lowEnd, quality, manual });
-    // The low tier (a low-end GPU on Graphics Auto) also gets the lite cars (raceCars.js) and the
-    // light cabin file.
-    this.liteCars = this.cockpitTier === 'low';
-    const cockpitJob = loadCarCockpit(car, { tier: this.cockpitTier });
+    // A low-end GPU (unless the player picked High by hand) gets the lite cars (raceCars.js).
+    this.liteCars = this.lowEnd && !(manual && quality === 'high');
     // The player's car loads while the world builds, too.
     const playerJob = loadCar(car, { paintColor: paint.color, finish: paint.finish, lod: 'drive', ...look });
     // Route variations: the reversed road is built the first time a stage needs it.
@@ -174,7 +161,7 @@ export class Race {
     this.rivalFactoryList = []; // the ones that have loaded
     const playerTemplate = await playerJob;
     lap('playerModelWait');
-    this.factory = new CarFactory(playerTemplate, { lite: this.liteCars, twins: this.playerTwins() });
+    this.factory = new CarFactory(playerTemplate, { lite: this.liteCars });
     this.playerCarKey = lookKey(car, look);
     this.playerFeel = car.feel;
     // (Object3D.add() with no arguments logs an error, so empty lists are skipped.)
@@ -188,26 +175,12 @@ export class Race {
     this.speedLines = new SpeedLines(this.camera);
     this.chase = new ChaseCamera(this.camera);
     this.chase.setTrack(this.track);
-    // Driver view: the car's cabin, hidden until the camera sits in it (built with the player's
-    // car below). Its gearbox mirrors the engine sound's (audio/gearbox.js) to drive the rev
-    // counter and the gear readout.
-    this.cockpit = null;
-    this.cockpitShown = null;
-    this.cockpitProj = { i: -1 };
-    this.nightGlow = 0;
-    this.gearbox = new Gearbox();
-    this.gearIn = { dt: 0, speedNorm: 0, throttle: 0, neutral: true, airborne: false };
     this.fitCamera();
 
     const player = this.factory.build({ player: true });
     this.player = { id: 'player', name: 'You', color: paint.color, isPlayer: true, visual: player };
-    player.root.traverse((o) => o.layers.set(2));
-    this.factory.frontDrawPlayer(player);
-    PLAYER_FRONT.value = 0;
     this.scene.add(player.root);
     lap('playerCar');
-    await this.buildCockpit(car, cockpitJob);
-    lap('cockpit');
     this.racers = [this.player];
     this.pool = new Map(); // rival id -> racer, built on demand per stage
     // One shader program per material for the whole race (render/programStates.js), then
@@ -264,12 +237,6 @@ export class Race {
       this.reset({ stats: null });
       await this.renderer.compileAsync(this.scene, this.camera);
     }
-  }
-
-  // The driver view's cheaper bodywork round the cabin (raceCars.js cockpitTwins): Lambert on the
-  // low tier, glossy Lambert on the medium one, the full materials on high.
-  playerTwins() {
-    return this.cockpitTier === 'low' ? 'lambert' : this.cockpitTier === 'mid' ? 'gloss' : null;
   }
 
   // The factory that builds rivals in `carId` (the rival LOD, loaded once per race).
@@ -339,8 +306,6 @@ export class Race {
     this.bloom.setParams(w.bloom);
     // Lights on at dusk, at night and in fog, rain or snow.
     LIGHTS.on = w.sun.intensity < 1.25 || w.sun.elevation < 0.1;
-    // The cockpit's gauge backlight glows brighter as the light goes.
-    this.nightGlow = Math.min(1, Math.max(0, (1.3 - w.sun.intensity) / 0.9));
     // Cars, glass and puddles reflect the coast under this sky: bake it into the environment
     // cubemap from just above the start line (proxies only, so no car reflects itself).
     const f = fwd.frame(0, {});
@@ -355,64 +320,54 @@ export class Race {
     if (lookKey(car, look) === this.playerCarKey) return;
     const old = this.player.visual;
     const oldFactory = this.factory;
-    this.factory = new CarFactory(await loadCar(car, { paintColor: paint.color, finish: paint.finish, lod: 'drive', ...look }), { lite: this.liteCars, twins: this.playerTwins() });
+    this.factory = new CarFactory(await loadCar(car, { paintColor: paint.color, finish: paint.finish, lod: 'drive', ...look }), { lite: this.liteCars });
     this.playerCarKey = lookKey(car, look);
     this.player.visual = this.factory.build({ player: true });
-    this.player.visual.root.traverse((o) => o.layers.set(2));
-    this.factory.frontDrawPlayer(this.player.visual);
     this.scene.remove(...oldFactory.sharedMeshes);
     this.scene.add(this.player.visual.root, ...this.factory.sharedMeshes);
     old.dispose();
     oldFactory.dispose();
     if (this.player.vehicle) this.player.visual.update(this.player.vehicle, 0, 0);
     this.factory.syncWheels();
-    await this.buildCockpit(car);
-    this.cockpitShown = null; // the new car's body is shown or hidden on the next frame
     this.fitCamera();
     await this.renderer.compileAsync(this.scene, this.camera);
   }
 
-  // The player car's cabin: its own cockpit model when it has one (race/carCockpit.js), else
-  // the shared cabin (race/cockpit.js, loaded only then). Its eye and cockpit effects come
-  // with it. The windows are always closed (v76: no window button).
-  async buildCockpit(car, job = loadCarCockpit(car, { tier: this.cockpitTier })) {
-    const own = await job;
-    if (this.cockpit) {
-      this.cockpit.group.removeFromParent();
-      this.cockpit.dispose();
-    }
-    const t = this.factory.template;
-    if (own) {
-      const meta = own.meta ?? t.meta ?? {};
-      this.cockpit = new CarCockpit({ source: own.scene, meta, modelMatrix: t.modelMatrix, tier: this.cockpitTier });
-      const eye = this.cockpit.eye ? new THREE.Vector3().fromArray(this.cockpit.eye).applyMatrix4(t.modelMatrix) : null;
-      this.chase.setOwnEye(eye, this.cockpit.view);
-      // In the car's own cabin: no nitro streaks across the glass, smoke and sparks fade out
-      // near the eye (extras.apex.cockpitFx).
-      this.cockpitFx = { speedLines: false, particleNearFade: 2.8, ...(meta.cockpitFx ?? {}) };
-    } else {
-      this.cockpit = new Cockpit({ lowEnd: this.lowEnd, tier: this.cockpitTier, asset: await loadCockpitAsset(this.cockpitTier) });
-      this.chase.setOwnEye(null);
-      this.cockpitFx = null;
-    }
-    this.scene.add(this.cockpit.group);
-  }
-
-  // The follow views and the driver's eye need the model's nose and roof line.
+  // The hood view sits on the player's car, so it needs the model's nose and the height of its
+  // bonnet, centre line and both wings (cast down onto the opaque body: headlight beams, floor
+  // pools and flames reach well past the car). The follow views need the nose and roof line.
   fitCamera() {
     const box = new THREE.Box3();
     const part = new THREE.Box3();
+    const solid = [];
     const group = this.factory.template.group;
     group.updateMatrixWorld(true);
     group.traverse((o) => {
       if (!o.isMesh || !o.visible || o.name === 'beam') return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      if (mats.some((m) => m.blending !== THREE.NormalBlending || m.transparent)) return;
+      if (mats.some((m) => m.blending !== THREE.NormalBlending)) return;
+      solid.push(o); // bodywork can be alpha-blended on imported models
+      if (mats.some((m) => m.transparent)) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       box.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
     });
     if (box.isEmpty()) return;
-    this.chase.setCarSize(box.max.x, box.max.y);
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const surfaceAt = (x, z) => {
+      ray.set(new THREE.Vector3(x, box.max.y + 1, z), down);
+      const hit = ray.intersectObjects(solid, false)[0];
+      return hit ? hit.point.y : null;
+    };
+    const nose = box.max.x;
+    const bonnet = [];
+    for (let x = nose - HOOD_SPAN; x <= nose - 0.05; x += 0.1) bonnet.push(surfaceAt(x, 0));
+    // Raised wings either side (wide-body supercars) would fill the view from the centre line.
+    for (let x = nose - HOOD_SPAN; x <= nose - 0.3; x += 0.2) for (const z of [-0.45, 0.45]) {
+      const y = surfaceAt(x, z);
+      if (y !== null) bonnet.push(y);
+    }
+    this.chase.setCarSize(nose, box.max.y, bonnet.every((y) => y !== null) ? Math.max(...bonnet) : null);
   }
 
   // Camera view from settings or the HUD toggle (CAMERA_VIEWS); takes effect immediately.
@@ -424,8 +379,8 @@ export class Race {
   // Free look (race/freeLook.js): only while the race camera is following the car, during
   // the countdown and the race, not paused.
   get freeLookAllowed() {
-    // Chase and Close only: the cockpit always looks straight ahead.
-    return this.running && this.chase.mode === 'chase' && this.chase.view !== 'cockpit' && (this.phase === 'countdown' || this.phase === 'racing');
+    // Chase and Close only: the hood view always looks straight ahead.
+    return this.running && this.chase.mode === 'chase' && this.chase.view !== 'hood' && (this.phase === 'countdown' || this.phase === 'racing');
   }
 
   freeLookDrag(dx, dy) {
@@ -560,7 +515,6 @@ export class Race {
     this.factory.setPlayerPaint(paint.color, paint.finish);
     // Factory Livery shows the car's own colour (extras.apex.factoryPaint), never the swatch.
     const shown = shownPaintColor(this.factory.paint, paint.color, paint.finish);
-    this.cockpit.setPaint(shown);
     this.player.color = shown;
     this.playerSmoke = fx?.smoke ? new THREE.Color(fx.smoke.color) : SMOKE;
     this.player.visual.setNitroFx(fx?.nitro ?? null);
@@ -571,7 +525,6 @@ export class Race {
     this.scenery.sun.castShadow = this.renderer.shadowMap.enabled;
     this.reset({ stats });
     if (startNitro) this.player.vehicle.nitro = NITRO.max;
-    this.gearbox.reset();
     this.chase.resetFreeLook();
     this.chase.snap(this.player.vehicle);
     // A steady 30 FPS on a low-end GPU on Graphics: Auto, 60 elsewhere; full render scale.
@@ -623,9 +576,6 @@ export class Race {
         for (const u of [...Object.values(m.uniforms ?? {}), ...Object.values(m.userData?.uniforms ?? {})]) if (u?.value?.isTexture) textures.add(u.value);
       }
     });
-    // The medium tier's glossy driver-view materials reflect the race's sky (set before compiling).
-    this.player?.visual?.setCockpitEnvironment(scene.environment);
-    this.cockpit?.setEnvironment?.(scene.environment);
     for (const t of textures) if (!t.isRenderTargetTexture) r.initTexture(t);
     r.compile(scene, this.camera);
     this.warmTarget ??= new THREE.WebGLRenderTarget(8, 8, { depthBuffer: true });
@@ -640,18 +590,6 @@ export class Race {
     this.culling.update(this.camera);
     this.bloom.resize();
     this.bloom.render(scene, this.camera);
-    const visual = this.player?.visual;
-    // The body twins for the driver view (raceCars.js cockpitTwins), the same way.
-    if (visual?.twins?.length) {
-      const own = Boolean(this.cockpitShown && this.cockpitFx);
-      visual.setCockpitLook(!own);
-      r.compile(scene, this.camera);
-      const prev = r.getRenderTarget();
-      r.setRenderTarget(this.warmTarget);
-      r.render(scene, this.camera);
-      r.setRenderTarget(prev);
-      visual.setCockpitLook(own);
-    }
   }
 
   start() {
@@ -736,7 +674,6 @@ export class Race {
     this.scenery?.disposeEnvironment();
     this.bloom?.destroy();
     this.warmTarget?.dispose();
-    this.cockpit?.dispose();
     this.scene?.environment?.dispose();
     this.scene = null;
     this.culling = null;
@@ -763,15 +700,8 @@ export class Race {
     this.resize();
   }
 
-  // One frame on screen: the scene through bloom (v76: no mirror pass).
+  // One frame on screen: the scene through bloom.
   render() {
-    // Driver view of a car with its own cabin: the body cut away inside the greenhouse
-    // (raceCars.js cabinClip), in this frame's camera space.
-    if (!(this.cockpitShown && this.cockpitFx && this.cockpit?.clipMatrix)) clearCabinClip();
-    else {
-      this.camera.updateMatrixWorld();
-      if (!this.cockpit.clipMatrix(this.camera, PLAYER_CABIN.value, PLAYER_MIRRORS.value)) clearCabinClip();
-    }
     this.bloom.render(this.scene, this.camera);
   }
 
@@ -849,21 +779,10 @@ export class Race {
 
     const chaseOpts = (this.chaseOpts ??= { boostTier: 0 });
     chaseOpts.boostTier = player.tier;
-    // Driver view of a car with its own cabin (v76): the eye and the cabin ride on the car
-    // body's own world matrix (suspension, lean and squat included), the same one the bonnet,
-    // the wings and the pillars seen through the glass are drawn with.
-    if (this.cockpitFx && this.chase.view === 'cockpit') {
-      const body = this.player.visual.frame;
-      body.updateWorldMatrix(true, false);
-      this.chase.frame = body.matrixWorld;
-    } else this.chase.frame = null;
     this.chase.update(dt, player, chaseOpts);
-    this.updateCockpit(dt, playerInput);
     this.culling.update(this.camera);
     const lineLevel = player.tier === 2 ? 1 : player.tier === 1 ? 0.5 : 0;
-    // In the car's own cabin the nitro streaks stay off (extras.apex.cockpitFx.speedLines).
-    const lines = this.cockpitShown && this.cockpitFx && !this.cockpitFx.speedLines ? 0 : lineLevel;
-    this.speedLines.update(dt, simulate ? lines : 0, Math.max(20, player.speed), player.tier);
+    this.speedLines.update(dt, simulate ? lineLevel : 0, Math.max(20, player.speed), player.tier);
 
     this.processEvents();
     this.updateEngine(playerInput, dt);
@@ -1434,7 +1353,7 @@ export class Race {
     }
   }
 
-  // The throttle the engine hears (and the cockpit's rev counter shows).
+  // The throttle the engine hears.
   engineThrottle(input) {
     const v = this.player.vehicle;
     if (this.phase === 'intro' || this.phase === 'countdown') {
@@ -1443,45 +1362,6 @@ export class Race {
     }
     const drv = this.player.ai ? this.player.ai.input : input;
     return drv.brake && !v.drifting ? 0 : drv.throttle ?? 1;
-  }
-
-  // Driver view: show the cabin (and hide the player's own car round it) only while the
-  // camera sits at the driver's eye; turn its wheel with the steering and its needles with
-  // the real speed and the gearbox's RPM.
-  updateCockpit(dt, input) {
-    const chase = this.chase;
-    const shown = chase.view === 'cockpit' && chase.mode !== 'orbit' && this.camera.position.distanceToSquared(chase.pos) < 0.36;
-    if (shown !== this.cockpitShown) {
-      this.cockpitShown = shown;
-      this.cockpit.setVisible(shown);
-      // The car's own cabin sits inside the car: only its interior, driver, glass and
-      // steering wheel hide. The shared cabin hides the whole car round it.
-      const own = Boolean(this.cockpitFx);
-      this.player.visual.root.visible = own || !shown;
-      this.player.visual.setCabinShown(!shown);
-      this.player.visual.setCockpitLook(shown && own);
-      PLAYER_FRONT.value = shown && own ? 1 : 0;
-      for (const m of this.factory.sharedMeshes) m.visible = own || !shown;
-      const fade = shown && own ? this.cockpitFx.particleNearFade ?? 0 : 0;
-      for (const p of [this.smoke, this.sparks]) p.setNearFade(fade);
-      // Rain: drops run on the windscreen, and no falling streaks inside the cabin.
-      this.lens.setGlass(shown);
-      this.rain.setCabin(shown);
-      // Speed lines stay outside the cabin (they draw over everything in the follow views).
-      this.speedLines.material.depthTest = shown;
-    }
-    if (!shown) return;
-    const v = this.player.vehicle;
-    const g = this.gearIn;
-    g.dt = dt;
-    g.speedNorm = Math.max(0, v.forward) / v.params.topSpeed;
-    g.throttle = this.engineThrottle(input);
-    g.neutral = this.phase === 'intro' || this.phase === 'countdown';
-    g.airborne = v.airborne;
-    this.gearbox.run(g);
-    const gear = gearGlyph(this.gearbox.gear, g.neutral, v.forward < -0.5);
-    const glow = Math.max(this.nightGlow, tunnelShade(this.track, this.camera.position, this.cockpitProj));
-    this.cockpit.update(v, chase, dt, this.player.visual.steerInput ?? 0, Math.abs(v.forward) * 3.6, this.gearbox.rpm, gear, glow);
   }
 
   updateEngine(input, dt) {

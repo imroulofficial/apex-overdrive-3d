@@ -343,74 +343,18 @@ function inStill(o, wheel) {
   return false;
 }
 
-// Driver-view parts of the player's car (Blender models, extras.apex.hideInCockpit): baked
-// apart from the body so the cockpit view can hide them and the steering wheel so it can turn.
+// Cabin parts of the player's car (Blender models, extras.apex.hideInCockpit): baked apart from
+// the body so the steering wheel can turn with the steering (seen through the glass).
 // The door windows are always closed (v76) and bake with the rest of the cabin.
 export const DEFAULT_HIDE_IN_COCKPIT = ['interior', 'driver', 'steering_wheel', 'glass', 'window_L', 'window_R'];
 const _m = new THREE.Matrix4();
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
-// Driver view of a car with its own cabin: the player's car is drawn in front of everything
-// else, like the cabin (race/cockpit.js DEPTH_FRONT), so a rival that touches or overlaps it
-// never shows through the bonnet, the sidepods or the doors. A uniform switches it (no
-// recompile when the view changes); the materials get it once, before the warm-up. One switch
-// for the one player car (cached template materials keep it from race to race).
-export const PLAYER_FRONT = { value: 0 };
-export const FRONT_DRAW = 'gl_Position.z = mix(gl_Position.z, mix(-gl_Position.w, gl_Position.z, 0.1), uFront);';
-// Every car material from a factory gets it (rivals with a switch that stays 0), so a rival's
-// and the player's atlas, glass and lamps share one program each; frontDraw() again with
-// PLAYER_FRONT (before the first compile) hands a material to the player's switch.
-export function frontDraw(material, uniform = PLAYER_FRONT) {
-  if (!material) return;
-  material.userData.uFront = uniform;
-  if (material.userData.frontDraw) return;
-  material.userData.frontDraw = true;
-  const prev = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.uFront = material.userData.uFront;
-    shader.vertexShader = `uniform float uFront;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n  ${FRONT_DRAW}`)}`;
-  };
-  const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|front`;
-  material.needsUpdate = true;
-}
-
-// Driver view of a car with its own cabin (v76): the player body is cut away inside the cabin's
-// greenhouse (race/cabinFrame.js clipBox), where the cabin frame draws the roof and pillars.
-// The uniform maps view space onto the box's unit cube (CarCockpit.clipMatrix, set by the race
-// before each render); its rest value maps everything far outside, so nothing is cut. Only the
-// materials the player body is drawn with in the driver view get it (its own program variant).
-const CLIP_NONE = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(9, 9, 9);
-export const PLAYER_CABIN = { value: CLIP_NONE.clone() };
-// v77: the body's own wing mirrors are cut away too (two more boxes); the cabin kit draws clean
-// ones in their place (race/cabinKit.js).
-export const PLAYER_MIRRORS = { value: [CLIP_NONE.clone(), CLIP_NONE.clone()] };
-export function clearCabinClip() {
-  PLAYER_CABIN.value.copy(CLIP_NONE);
-  for (const m of PLAYER_MIRRORS.value) m.copy(CLIP_NONE);
-}
-export function cabinClip(material) {
-  if (!material || material.userData.cabinClip) return;
-  material.userData.cabinClip = true;
-  const prev = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.uCabin = PLAYER_CABIN;
-    shader.uniforms.uMirrorCut = PLAYER_MIRRORS;
-    shader.vertexShader = `uniform mat4 uCabin;\nuniform mat4 uMirrorCut[2];\nvarying vec3 vCabin;\nvarying vec3 vMirrorL;\nvarying vec3 vMirrorR;\n${shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vCabin = (uCabin * vec4(mvPosition.xyz, 1.0)).xyz;\n  vMirrorL = (uMirrorCut[0] * vec4(mvPosition.xyz, 1.0)).xyz;\n  vMirrorR = (uMirrorCut[1] * vec4(mvPosition.xyz, 1.0)).xyz;')}`;
-    shader.fragmentShader = `varying vec3 vCabin;\nvarying vec3 vMirrorL;\nvarying vec3 vMirrorR;\n${shader.fragmentShader.replace('void main() {', 'void main() {\n  if (all(lessThan(abs(vCabin), vec3(1.0))) || all(lessThan(abs(vMirrorL), vec3(1.0))) || all(lessThan(abs(vMirrorR), vec3(1.0)))) discard;')}`;
-  };
-  const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|cabin`;
-  material.needsUpdate = true;
-}
-
 // One draw for parts that move apart (the player car's wheels, discs and calipers, cabin,
 // steering wheel and door windows on the medium and high tiers): their triangles merge into one
 // mesh with a `part` index per vertex, and each part follows its own group through a matrix
 // array (uParts) set just before the mesh draws. No skinning (its bone texture would upload
-// every frame). A hidden cabin scales its group to 0, which collapses its triangles.
+// every frame).
 export const MAX_PARTS = 16;
 export function partsMaterial(material, uParts = { value: Array.from({ length: MAX_PARTS }, () => new THREE.Matrix4()) }) {
   if (material.userData.uParts) return material;
@@ -472,10 +416,7 @@ const MIRROR_GLASS = { color: new THREE.Color(0x141a21), roughness: 0.12, metaln
 export class CarFactory {
   // `template` is a car rig from loadCar(); the factory never mutates it.
   // `lite`: the low tier (see the top of this file).
-  // `twins`: the driver view's cheaper bodywork round the cabin (cockpitTwins): 'lambert' on the
-  // low tier, 'gloss' on the medium one, none on high.
-  constructor(template, { lite = false, twins = lite ? 'lambert' : null } = {}) {
-    this.twins = twins;
+  constructor(template, { lite = false } = {}) {
     this.template = template;
     this.lite = lite;
     this.made = []; // the lite textures this factory made
@@ -484,8 +425,7 @@ export class CarFactory {
     this.flameTex = flameTexture();
     // Both faces (the models' parts are double-sided): half the vertices of a mirrored copy.
     // Front faces only on every tier: the parts are closed shells (no open edges in the Blender
-    // files), and the back faces cost a second raster of every car pixel (about a third of the
-    // driver view, where the inside of the bodywork faces the camera). The template's own opaque
+    // files), and the back faces cost a second raster of every car pixel. The template's own opaque
     // materials (paint, textured body) too.
     const side = THREE.FrontSide;
     template.group.traverse((o) => {
@@ -501,10 +441,6 @@ export class CarFactory {
     this.glass = createVertexPbrMaterial({ envMapIntensity: 1.1, transparent: true, depthWrite: false, side, forceSinglePass: true });
     this.glass.name = 'Glass';
     this.liteMats = new Map(); // template material -> its lite copy (player, low tier)
-    // The driver-view switch of this factory's shared materials: off for rivals' factories,
-    // PLAYER_FRONT once frontDrawPlayer() claims the factory for the player.
-    this.front = { value: 0 };
-    for (const m of [this.atlas, this.wheelAtlas, this.glass]) frontDraw(m, this.front);
     if (lite) this.litePaint();
     // Length and width of the car on the ground, for its contact shadow.
     const box = new THREE.Box3().setFromObject(template.group, true);
@@ -541,60 +477,6 @@ export class CarFactory {
     for (const m of this.liteMats.values()) m.dispose();
     for (const t of this.made) t.dispose();
     this.flameTex.dispose();
-  }
-
-  // The player's car (and this factory's wheel batches) drawn in front in the driver view
-  // (switched by PLAYER_FRONT).
-  frontDrawPlayer(visual) {
-    this.front = PLAYER_FRONT;
-    for (const m of [this.atlas, this.wheelAtlas, this.glass]) frontDraw(m);
-    for (const root of [visual.root, ...this.sharedMeshes]) {
-      root.traverse((o) => {
-        if (o.isMesh) for (const m of [].concat(o.material)) frontDraw(m);
-      });
-    }
-    if (this.twins) this.cockpitTwins(visual, this.twins);
-    // The cabin cut (cabinClip) on what the body is drawn with in the driver view: the twins
-    // where there are twins, the body's own opaque materials elsewhere.
-    const twinned = new Set((visual.twins ?? []).map((t) => t.full));
-    visual.root.traverse((o) => {
-      if (!o.isMesh) return;
-      for (const m of [].concat(o.material)) if (!m.transparent && !twinned.has(m)) cabinClip(m);
-    });
-  }
-
-  // Low tier, driver view: the player's own body round the cabin (bonnet, wings, pillars) in
-  // Lambert twins of its materials instead of the physically based ones, which cost about a
-  // third of the frame there (the bonnet fills the windscreen). Same colours and maps; the lamps
-  // keep theirs. CarVisual.setCockpitLook() swaps them in and out; the race's warm-up compiles both.
-  // Medium ('gloss'): Lambert with the race's sky reflected (envMap, set by the race before its
-  // warm-up), so the paint keeps its shine at a fraction of the clear-coat shader's cost.
-  cockpitTwins(visual, kind = 'lambert') {
-    const twins = new Map();
-    const twin = (m) => {
-      if (!twins.has(m)) {
-        const t = new THREE.MeshLambertMaterial({ name: `${m.name}-cockpit`, color: m.color, map: m.map ?? null, vertexColors: m.vertexColors, side: m.side });
-        if (kind === 'gloss') {
-          t.userData.env = true;
-          t.combine = THREE.MixOperation;
-          t.reflectivity = m === this.paint ? 0.3 : 0.12 + 0.3 * (m.metalness ?? 0) * (m.vertexColors ? 0.5 : 1);
-        }
-        frontDraw(t);
-        cabinClip(t);
-        // The merged moving parts keep following their groups (one matrix array for both).
-        if (m.userData.uParts) partsMaterial(t, m.userData.uParts);
-        twins.set(m, t);
-      }
-      return twins.get(m);
-    };
-    visual.twins = [];
-    visual.root.traverse((o) => {
-      if (!o.isMesh || Array.isArray(o.material)) return;
-      const m = o.material;
-      if (m.transparent || m.userData.lamps || m.name === 'MirrorGlass' || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
-      visual.twins.push({ mesh: o, full: m, twin: twin(m) });
-    });
-    visual.owned = [...(visual.owned ?? []), ...twins.values()];
   }
 
   setPlayerPaint(color, finish) {
@@ -675,7 +557,6 @@ export class CarFactory {
     const paint = player ? this.paint : createRivalPaint(color, finish, this.paint.userData.livery);
     const paintInAtlas = lite && !player;
     const lamps = createLampMaterial(this.atlas.side);
-    frontDraw(lamps, this.front);
     const atlas = { atlasMaterial: this.atlas, glassMaterial: this.glass, lampMaterial: lamps };
     const describe = (m) => (m === this.paint ? describeMaterial(paint) : m.name === 'MirrorGlass' ? MIRROR_GLASS : describeMaterial(m));
     // `baked`: this part may use its baked texture colour (cabin parts; lite rims and tyres).
@@ -700,7 +581,7 @@ export class CarFactory {
     const materialMap = mapFor(true);
     const wheelsSrc = t.children.filter((c) => c.isGroup && c.userData.wheelIndex !== undefined);
     const isWheel = (o) => wheelsSrc.includes(o);
-    // The player's driver-view parts (see DEFAULT_HIDE_IN_COCKPIT) come out of the body bake.
+    // The player's cabin parts (see DEFAULT_HIDE_IN_COCKPIT) come out of the body bake.
     const meta = this.template.meta;
     const cabinNames = player && meta ? new Set(meta.hideInCockpit ?? DEFAULT_HIDE_IN_COCKPIT) : new Set();
     const cabinNodes = [];
@@ -825,8 +706,7 @@ export class CarFactory {
     let hasLamps = false;
     root.traverse((o) => o.isMesh && o.material === lamps && (hasLamps = true));
     visual.lamps = hasLamps ? lamps.userData.lamps : null;
-    visual.cabin = cabin;
-    visual.frame = body; // the body's own frame (suspension, lean, squat): the driver view rides on it
+    visual.cabin = cabin; // the cabin parts of the player car (interior, driver, glass, steering wheel)
     visual.steerPart = steer;
     visual.footprint = this.footprint;
     visual.chassis = this.chassis;
@@ -837,7 +717,7 @@ export class CarFactory {
 
 }
 
-// Radians the model's steering wheel turns at full lock (as the cockpit's: race/cockpit.js).
+// Radians the model's steering wheel turns at full lock.
 const STEER_WHEEL_LOCK = 1.9;
 const isAncestor = (a, o) => {
   for (let p = o.parent; p; p = p.parent) if (p === a) return true;
@@ -889,27 +769,6 @@ export class CarVisual {
     this.root.removeFromParent();
     this.root.traverse((o) => o.isMesh && o.geometry.dispose());
     for (const m of this.owned ?? []) m.dispose();
-  }
-
-  // Driver view: the car's own interior, driver, glass, door windows and steering wheel hide
-  // (the cockpit model draws the cabin instead); the rest of the body stays.
-  setCabinShown(on) {
-    if (!this.cabin) return;
-    this.cabin.visible = on;
-    this.cabin.scale.setScalar(on ? 1 : 0); // its parts in the merged meshes collapse (mergeParts)
-  }
-
-  // Low tier: the cheap Lambert twins of the body's materials in the driver view (CarFactory.cockpitTwins).
-  // `env`: the race's environment map for the medium tier's glossy twins.
-  setCockpitEnvironment(env) {
-    for (const t of this.twins ?? []) if (t.twin.userData.env) t.twin.envMap = env;
-  }
-
-  setCockpitLook(on) {
-    for (const t of this.twins ?? []) {
-      if (on) t.twin.color.copy(t.full.color);
-      t.mesh.material = on ? t.twin : t.full;
-    }
   }
 
   // Nitro trail colour (FX_COLORS entry) for this car's flames; null keeps the stock blue.

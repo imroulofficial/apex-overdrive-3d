@@ -40,7 +40,7 @@ const res = await page.evaluate(async ({ car, view, q }) => {
   R.renderBufferDirect = orig;
   const texs = [];
   r.player.visual.root.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) for (const v of Object.values(m)) if (v?.isTexture) texs.push(`${m.name}.${v.name} ${v.image?.width}x${v.image?.height}`); });
-  return { tier: r.cockpit?.tier, quality: window.__garage.qualityLevel, rows, texs: [...new Set(texs)] };
+  return { lite: r.liteCars, quality: window.__garage.qualityLevel, rows, texs: [...new Set(texs)] };
 }, { car: CAR, view: VIEW, q: Q });
 const by = {};
 for (const x of res.rows) { const k = `${x.tgt} | ${x.player ? 'PLAYER ' : ''}${x.owner}`; by[k] ??= { n: 0, tris: 0, names: new Set() }; by[k].n++; by[k].tris += x.tris; by[k].names.add(`${x.name}:${x.mat}`); }

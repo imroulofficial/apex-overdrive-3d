@@ -4,15 +4,16 @@ import * as THREE from 'three';
 //   chase    Dynamic Chase Cam: a damped follow behind the car that lags a little in turns and
 //            widens with speed
 //   close    Close Follow Cam: the same follow, lower and tighter on the bumper
-//   cockpit  Driver View: the driver's eye inside the shared cockpit (race/cockpit.js), always
-//            looking straight down the road, with a gentle head lean (HEAD)
+//   hood     Hood / Bumper View (as in versionCode 68): locked to the car's heading and pitch
+//            just above the bonnet, looking down the road (on the front bumper for a model
+//            whose bonnet can't be found); the player's own bonnet in the bottom of the view
 // The view never changes by itself: only setView() (the camera button) picks one. Every view
 // kicks the FOV on nitro and shakes on impacts. Also drives the pre-race fly-in (which ends
 // on the chosen view) and the post-finish orbit.
 //
 // Free look (race/freeLook.js), Chase and Close only: a finger dragged on empty screen orbits
 // the camera round the car without touching the car's input; let go and the view eases back
-// behind the car in FREE_LOOK.returnTime seconds. In the cockpit a drag does nothing.
+// behind the car in FREE_LOOK.returnTime seconds. In the hood view a drag does nothing.
 //
 // Obstacles: in the follow views the camera is kept on the road side of the barriers. When a
 // wall, a cliff or a fence would come between the camera and the car, the camera slides in
@@ -32,20 +33,11 @@ const FOLLOW = {
 // sliding), and never more than `maxOffset` radians off the nose.
 // The follow yaw never turns faster than `maxRate` rad/s (a spinning car does not whip it).
 export const FOLLOW_YAW = { travelFrom: 3, travelTo: 12, travel: 0.5, drift: 0.65, driftRate: 3, maxOffset: 0.6, maxRate: 3.5 };
-// Driver view: the eye `back` metres behind the nose, `below` under the roof line (within
-// `minY`..`maxY` of the car's origin), `side` metres left of the centre line (left-hand drive).
-// A narrower view than the follow views (v76: a real seat's field of view, about 58 degrees
-// tall) and a small FOV kick with speed, so the cockpit stays put on screen.
-// v77: 57 degrees tall at rest (a real seat's view), at most 60 with speed and nitro; the car's own
-// cabin also says where the eye looks (setOwnEye: a little down, a little in toward the centre).
-export const COCKPIT = { back: 2.2, minX: -0.7, below: 0.3, minY: 0.82, maxY: 1.25, side: -0.36, ahead: 30, drop: 1.6, fov: -7, speedFov: 2, nitroFov: [0.5, 1], shake: 0.2 };
-// The driver's head in the cockpit, in metres in the car's frame, all of it small and eased
-// (no motion sickness): braking pitches it forward and down (`brake` m per m/s², up to
-// `maxFwd`), accelerating presses it back (`accel`, up to `maxBack`); cornering leans it to
-// the outside (`lean` m per m/s² of lateral acceleration, up to `maxLean`); `rate` is how fast
-// it follows (1/s). Above `buzzFrom` m/s a light road buzz grows to `buzz` m; nitro adds
-// `nitro` per tier; a landing drops the head by up to `land` m and springs back.
-export const HEAD = { brake: 0.0028, maxFwd: 0.045, accel: 0.0016, maxBack: 0.02, lean: 0.0022, maxLean: 0.035, rate: 5, buzzFrom: 40, buzz: 0.0025, nitro: 0.0025, land: 0.045 };
+// Hood view (versionCode 68): `back` metres behind the nose and `lift` above the highest point
+// of the bonnet from there forward, aimed `ahead` metres down the road with a wider base FOV for
+// the sense of speed. Without a bonnet height it rides on the bumper, `bumper` of the roof line up.
+export const HOOD_SPAN = 1.4; // metres of bonnet Race measures, back from the nose
+export const HOOD = { back: HOOD_SPAN, lift: 0.3, bumper: 0.55, ahead: 30, drop: 0.6, fov: 8, shake: 0.35 };
 // Free look: radians per pixel of drag, the orbit limits (any way round, a little tilt), and
 // the time it takes to ease back once released.
 export const FREE_LOOK = { yawPerPx: 0.009, pitchPerPx: 0.006, orbitPitch: [-0.25, 0.5], returnTime: 1.2 };
@@ -82,15 +74,6 @@ const smooth01 = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// Eye point of the driver view in the car's frame (x forward, y up, z right), from the car's
-// measured nose and roof (shared with race/cockpit.js, which builds the cabin round it).
-export function cockpitEye(size, out = { x: 0, y: 0, z: 0 }) {
-  out.x = Math.max(COCKPIT.minX, size.nose - COCKPIT.back);
-  out.y = clamp(size.roof - COCKPIT.below, COCKPIT.minY, COCKPIT.maxY);
-  out.z = COCKPIT.side;
-  return out;
-}
-
 export class ChaseCamera {
   constructor(camera) {
     this.camera = camera;
@@ -102,7 +85,7 @@ export class ChaseCamera {
     this.mode = 'chase';
     this.view = 'chase';
     // Player car bounds in its own frame (x forward, y up); Race sets it from the model.
-    this.size = { nose: 2.2, roof: 1.3 };
+    this.size = { nose: 2.2, roof: 1.3, bonnet: null };
     this.t = 0;
     this.track = null; // for keeping the camera off the barriers (setTrack)
     this.reach = 1; // fraction of the follow distance the camera is out at (obstacles)
@@ -110,10 +93,6 @@ export class ChaseCamera {
     this.camSpeed = 0; // eased road speed for the follow distance (a crash does not yank it)
     // Free-look offsets: yaw (+ = look right) and pitch (+ = from higher up / look up).
     this.free = { yaw: 0, pitch: 0, held: false, fromYaw: 0, fromPitch: 0, t: 0 };
-    this.eye = { x: 0, y: 0, z: 0 };
-    this.ownEye = null;
-    // Cockpit head motion (HEAD): offset from the eye, eased accelerations, landing spring.
-    this.head = { x: 0, y: 0, z: 0, lon: 0, lat: 0, fwd: 0, yaw: 0, land: 0, landV: 0, air: 0, wasAir: false, t: 0, primed: false };
     this._v = new THREE.Vector3();
     this._l = new THREE.Vector3();
     this._p = new THREE.Vector3();
@@ -121,11 +100,6 @@ export class ChaseCamera {
     this._proj = { i: -1 };
     // Follow views (v76): the eased camera point and the targets of the frame before.
     this.follow = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, camY: 0, primed: false };
-    // Driver view (v76): the car body's own world matrix (Race sets it each frame). The eye,
-    // the cabin, the wheel, the hands and the bonnet all ride on it, so none moves against
-    // another; head motion and shake go on the camera only.
-    this.frame = null;
-    this._up = new THREE.Vector3();
     this._worldUp = new THREE.Vector3(0, 1, 0);
   }
 
@@ -137,24 +111,21 @@ export class ChaseCamera {
     if (car && this.mode === 'chase') this.snap(car);
   }
 
-  get inCockpit() {
-    return this.view === 'cockpit' && this.mode === 'chase';
-  }
-
   setTrack(track) {
     this.track = track;
     this._proj.i = -1;
   }
 
-  // Nose (front-most x) and roof (top y) of the player's car, in metres from its origin.
-  setCarSize(nose, roof) {
+  // Nose (front-most x), roof (top y) and bonnet height (top y over the front HOOD_SPAN, or
+  // null) of the player's car, in metres from its origin.
+  setCarSize(nose, roof, bonnet = null) {
     if (nose > 0.5) this.size.nose = nose;
     if (roof > 0.5) this.size.roof = roof;
+    this.size.bonnet = bonnet > 0.2 && bonnet < this.size.roof ? bonnet : null;
   }
 
   snap(car) {
     this.yaw = car.heading;
-    this.resetHead();
     this.driftK = car.drifting ? 1 : 0;
     this.camSpeed = Math.min(car.speed, 70);
     this.reach = this.clearReach(car, this.idealFor(car, this.pos, this.look));
@@ -168,7 +139,6 @@ export class ChaseCamera {
     f.camY = this.pos.y;
     f.primed = true;
     this.camera.up.copy(this._worldUp);
-    if (this.view === 'cockpit' && this.frame) this.camera.up.setFromMatrixColumn(this.frame, 1).normalize();
     this.camera.lookAt(this.look);
   }
 
@@ -178,9 +148,9 @@ export class ChaseCamera {
 
   // ---- Free look (race/freeLook.js) ----
   // A drag of (dx, dy) pixels round the car (Chase and Close). Never touches the car: only the
-  // view offsets move. In the cockpit it does nothing: the driver looks straight ahead.
+  // view offsets move. In the hood view it does nothing: it looks straight ahead.
   freeLookDrag(dx, dy) {
-    if (this.view === 'cockpit') return;
+    if (this.view === 'hood') return;
     const f = this.free;
     f.held = true;
     const [p0, p1] = FREE_LOOK.orbitPitch;
@@ -188,7 +158,7 @@ export class ChaseCamera {
     f.pitch = clamp(f.pitch + dy * FREE_LOOK.pitchPerPx, p0, p1);
   }
 
-  // The finger lifted: ease back behind the car (or to straight ahead) from where it is.
+  // The finger lifted: ease back behind the car from where it is.
   freeLookRelease() {
     const f = this.free;
     if (!f.held) return;
@@ -222,8 +192,8 @@ export class ChaseCamera {
   // The follow pose for the current yaw (plus the free-look orbit). Returns the point the
   // camera looks at the car from (its roof line), for the obstacle check.
   idealFor(car, pos, look, view = this.view) {
-    if (view === 'cockpit') {
-      this.cockpitFor(car, pos, look);
+    if (view === 'hood') {
+      this.hoodFor(car, pos, look);
       return null;
     }
     const F = FOLLOW[view] ?? FOLLOW.chase;
@@ -246,98 +216,20 @@ export class ChaseCamera {
     return this._l2.set(car.pos.x, car.pos.y + F.lookY, car.pos.z);
   }
 
-  // The driver's eye (plus the head motion), looking straight down the car's nose; heading
-  // and pitch follow the car rigidly, no roll, so the horizon stays level.
-  cockpitFor(car, pos, look) {
-    const e = this.ownEye ? Object.assign(this.eye, this.ownEye) : cockpitEye(this.size, this.eye);
-    const h = this.head;
-    const v = this.ownView;
-    const drop = v ? COCKPIT.ahead * Math.tan(v.pitch) : COCKPIT.drop;
-    const side = v ? COCKPIT.ahead * Math.tan(v.yaw) : 0;
-    if (this.frame && !this.freeLooking) {
-      // On the car body's own frame (v76), like the cabin round it.
-      pos.set(e.x + h.x, e.y + h.y, e.z + h.z).applyMatrix4(this.frame);
-      look.set(e.x + h.x + COCKPIT.ahead, e.y + h.y - drop, e.z + h.z + side).applyMatrix4(this.frame);
-      return;
-    }
-    this.carPoint(car, e.x + h.x, e.y + h.y, e.z + h.z, pos);
-    this.aim(car, pos, look, COCKPIT.ahead, drop);
-  }
-
-  // The car's own driver's eye (extras.apex.eye in the car's frame: x forward, y up, z right),
-  // or null for the eye fitted to the model's nose and roof (cockpitEye).
-  // `view` (v77): where that eye looks, { pitch, yaw } in radians (down, toward the centre).
-  setOwnEye(eye, view = null) {
-    this.ownEye = eye ? { x: eye.x, y: eye.y, z: eye.z } : null;
-    this.ownView = eye && view ? { pitch: view.pitch, yaw: view.yaw } : null;
-  }
-
-  resetHead() {
-    const h = this.head;
-    h.x = h.y = h.z = h.lon = h.lat = h.land = h.landV = h.air = 0;
-    h.wasAir = false;
-    h.primed = false;
-  }
-
-  // Head motion from the car's own accelerations (measured here, so it needs nothing from the
-  // physics): lean forward under braking, back under power, out in the turns; a light buzz at
-  // high speed and on nitro; a dip and spring back on landing. All in metres, all small.
-  updateHead(car, dt, boostTier) {
-    const h = this.head;
-    const H = HEAD;
-    const fwd = car.forward ?? car.speed;
-    if (!h.primed || dt <= 0) {
-      h.fwd = fwd;
-      h.yaw = car.heading;
-      h.primed = true;
-      return;
-    }
-    const lonA = (fwd - h.fwd) / dt;
-    const latA = (fwd * wrapAngle(car.heading - h.yaw)) / dt; // + = turning left
-    h.fwd = fwd;
-    h.yaw = car.heading;
-    // Accelerations are noisy frame to frame (contacts, gear changes): ease them first.
-    const k = Math.min(1, dt * 8);
-    h.lon += (clamp(lonA, -40, 40) - h.lon) * k;
-    h.lat += (clamp(latA, -40, 40) - h.lat) * k;
-    const tx = h.lon < 0 ? Math.min(H.maxFwd, -h.lon * H.brake) : -Math.min(H.maxBack, h.lon * H.accel);
-    const tz = clamp(h.lat * H.lean, -H.maxLean, H.maxLean); // left turn throws the head right (+z)
-    const f = Math.min(1, dt * H.rate);
-    h.x += (tx - h.x) * f;
-    h.z += (tz - h.z) * f;
-    // Landing: a damped spring kicked by how long the car was in the air.
-    if (car.airborne) h.air += dt;
-    else if (h.wasAir) {
-      h.landV -= Math.min(1, h.air * 1.6) * H.land * 14;
-      h.air = 0;
-    }
-    h.wasAir = !!car.airborne;
-    h.landV += (-h.land * 120 - h.landV * 14) * dt;
-    h.land = clamp(h.land + h.landV * dt, -H.land, H.land * 0.5);
-    // Road buzz at speed and on nitro: smooth sines, not random jitter.
-    h.t += dt;
-    const buzz = H.buzz * smooth01(H.buzzFrom, 75, car.speed) + H.nitro * boostTier;
-    const n = Math.sin(h.t * 37.1) * 0.6 + Math.sin(h.t * 23.7 + 1.3) * 0.4;
-    h.y = h.land - Math.max(0, h.x) * 0.35 + n * buzz; // braking also dips the head a little
-  }
-
-  // Car frame (x forward, y up, z right) -> world, pitching about the car's right axis.
-  carPoint(car, x, y, z, out) {
+  // On the nose (versionCode 68), following heading and pitch rigidly (no roll, so the horizon
+  // stays level).
+  hoodFor(car, pos, look) {
     const cp = Math.cos(car.pitch);
     const sp = Math.sin(car.pitch);
-    const ch = Math.cos(car.heading);
-    const sh = Math.sin(car.heading);
-    const lx = x * cp - y * sp; // forward after pitch
-    const ly = x * sp + y * cp;
-    return out.set(car.pos.x + ch * lx + sh * z, car.pos.y + ly, car.pos.z - sh * lx + ch * z);
-  }
-
-  // Aims `ahead` metres down the car's (pitched) nose, `drop` lower, turned by free look.
-  aim(car, pos, look, ahead, drop) {
-    const yaw = car.heading - this.free.yaw;
-    const pitch = car.pitch + this.free.pitch;
-    const cp = Math.cos(pitch);
-    look.set(pos.x + Math.cos(yaw) * cp * ahead, pos.y + Math.sin(pitch) * ahead - drop, pos.z - Math.sin(yaw) * cp * ahead);
+    const fx = Math.cos(car.heading) * cp;
+    const fz = -Math.sin(car.heading) * cp;
+    const { nose, roof, bonnet } = this.size;
+    const x = bonnet === null ? nose + 0.05 : nose - HOOD.back;
+    const y = bonnet === null ? roof * HOOD.bumper : bonnet + HOOD.lift;
+    // Car-frame (x forward, y up) -> world, pitching about the car's right axis.
+    pos.set(car.pos.x + fx * x - Math.cos(car.heading) * sp * y, car.pos.y + sp * x + cp * y, car.pos.z + fz * x + Math.sin(car.heading) * sp * y);
+    const a = HOOD.ahead;
+    look.set(pos.x + fx * a, pos.y + sp * a - HOOD.drop, pos.z + fz * a);
   }
 
   // ---- Obstacles ----
@@ -378,7 +270,7 @@ export class ChaseCamera {
 
   // Pulls `pos` in toward the car to `reach` of its horizontal range (height kept).
   applyReach(car, pos, reach) {
-    if (reach >= 1 || this.view === 'cockpit') return;
+    if (reach >= 1 || this.view === 'hood') return;
     pos.x = car.pos.x + (pos.x - car.pos.x) * reach;
     pos.z = car.pos.z + (pos.z - car.pos.z) * reach;
   }
@@ -433,17 +325,15 @@ export class ChaseCamera {
       cam.position.set(car.pos.x + Math.cos(a) * r, car.pos.y + 2.6, car.pos.z - Math.sin(a) * r);
       cam.lookAt(this._l.set(car.pos.x, car.pos.y + 0.8, car.pos.z));
       this.fov += (54 - this.fov) * Math.min(1, dt * 2);
-    } else if (this.view === 'cockpit') {
+    } else if (this.view === 'hood') {
       this.yaw = car.heading;
-      this.updateHead(car, dt, boostTier);
-      this.cockpitFor(car, this.pos, this.look);
+      this.hoodFor(car, this.pos, this.look);
       cam.position.copy(this.pos);
       this.camY = this.pos.y;
       const speedK = Math.min(1, car.speed / 70);
-      const targetFov = BASE_FOV + COCKPIT.fov + speedK * COCKPIT.speedFov + (boostTier === 2 ? COCKPIT.nitroFov[1] : boostTier === 1 ? COCKPIT.nitroFov[0] : 0);
+      const targetFov = BASE_FOV + HOOD.fov + speedK * 12 + (boostTier === 2 ? 16 : boostTier === 1 ? 7 : 0);
       this.fov += (targetFov - this.fov) * expK(dt, targetFov > this.fov ? 6 : 2.5);
-      this.applyShake(cam, boostTier, COCKPIT.shake, dt);
-      if (this.frame) cam.up.setFromMatrixColumn(this.frame, 1).normalize();
+      this.applyShake(cam, boostTier, HOOD.shake, dt);
       cam.lookAt(this.look);
       this.follow.primed = false;
     } else {
