@@ -662,7 +662,7 @@ export class Race {
 
   // QA (?debug): let the AI drive the player's car.
   autopilot(skill = 0.97) {
-    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill });
+    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill, personality: 'careful', level: 1 });
   }
 
   get isPaused() {

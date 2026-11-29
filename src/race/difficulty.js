@@ -37,7 +37,7 @@ export const LEVEL_RANGE = {
 // run across the whole range by stage index.
 export const CHAPTER_LEVELS = {
   'emerald-coast': [0.0, 0.15],
-  'alpine-summit': [0.39, 0.72],
+  'alpine-summit': [0.42, 0.75],
   'neon-city': [0.34, 0.73],
 };
 // How the level climbs inside a chapter (an exponent on 0..1: > 1 keeps the start gentle).

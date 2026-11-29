@@ -165,6 +165,10 @@ export class AIDriver {
       this.mistakeT -= dt;
       if (this.mistakeT <= 0) this.mistake = null;
     }
+    // Running out of road: whatever went wrong, the driver catches it at the edge of the tarmac
+    // (a lift and the line back in), so a mistake costs time but never ends on the verge.
+    const atEdge = !onTrail && !v.zone && Math.abs(pr.d) > track.halfWidth - 1.0;
+    if (atEdge) this.mistake = null;
 
     // Corners: each one gets its own braking point, line and maybe a mistake.
     const kAhead = track.pathCurvature(pr, 40);
@@ -322,6 +326,7 @@ export class AIDriver {
     const wobble = 1 + Math.sin(ctx.time * 0.09 + this.wobblePhase) * P.wobble;
     let want = Math.min(profile, v.params.topSpeed * 1.2) * this.skill * L.pace * this.cornerPace * wobble;
     if (this.mistake) want *= this.mistake.pace;
+    if (atEdge) want = Math.min(want, speed * 0.96);
     if (this.recoverT > 0) want *= 1 - 0.12 * Math.min(1, this.recoverT / Math.max(0.1, P.recover));
     // Reaction: a slower corner is registered a moment late (a faster one at once).
     const lag = P.reaction * L.reaction;
