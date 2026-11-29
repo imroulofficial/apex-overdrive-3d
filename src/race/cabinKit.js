@@ -58,7 +58,7 @@ export const CABIN_STYLES = {
   // 70s rally saloon: upright seat, big upright windscreen, thin cage tubes behind the pillars.
   'kz-kestrel': { wing: [0.59, 1.07, 0.905, 0.05, 0.055, 0.045],  behind: 0.52, above: 0.21, header: 0.3, pillar: 0.045, cage: true, headliner: [0.13, 0.13, 0.13], pillarTrim: [0.13, 0.13, 0.13], frit: [0.03, 0.04, 0.05], mirror: [0.18, 0.055] },
   // Modern SUV: high seat, tall glass, wide pillars, big mirror.
-  'rb-ridgeback': { wing: [0.57, 1.345, 1.025, 0.1, 0.1, 0.085],  above: 0.27, headroom: 0.15, header: 0.38, pillar: 0.085, headliner: [0.18, 0.175, 0.17], pillarTrim: [0.18, 0.175, 0.17], frit: [0.06, 0.08, 0.1], mirror: [0.27, 0.075] },
+  'rb-ridgeback': { wing: [0.57, 1.345, 1.025, 0.1, 0.1, 0.085],  above: 0.22, pitch: 9, headroom: 0.15, header: 0.38, pillar: 0.085, headliner: [0.18, 0.175, 0.17], pillarTrim: [0.18, 0.175, 0.17], frit: [0.06, 0.08, 0.1], mirror: [0.27, 0.075] },
   // Modern EV: large windscreen, glass roof feel (header far ahead, dark tinted top band).
   'rp1-vanta': { wing: [0.58, 1.10, 1.04, 0.09, 0.065, 0.055],  above: 0.18, header: 0.42, pillar: 0.07, headliner: C.headlinerDark, pillarTrim: [0.05, 0.05, 0.055], frit: [0.06, 0.08, 0.12], tint: [0.58, 0.66, 0.68], mirror: [0.22, 0.06] },
   // Mid-engine supercar: low seat, swept thin pillars, Alcantara, one wiper.

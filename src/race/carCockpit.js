@@ -556,7 +556,7 @@ export class CarCockpit {
             tex.generateMipmaps = false;
             tex.minFilter = THREE.LinearFilter;
           }
-          this.screenMaterial = inFront(new THREE.MeshBasicMaterial({ name: 'CabinScreens', map: tex, color: tex ? 0xd8d8d8 : 0x1c3a52, side: THREE.DoubleSide }));
+          this.screenMaterial = inFront(new THREE.MeshBasicMaterial({ name: 'CabinScreens', map: tex, color: tex ? 0xd8d8d8 : 0x13283a, side: THREE.DoubleSide }));
           this.screens = new THREE.Mesh(screenGeometry(this.eye, screens), this.screenMaterial);
           this.screens.name = 'car-cockpit-screens';
           root.add(this.screens);
