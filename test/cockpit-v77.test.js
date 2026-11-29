@@ -57,9 +57,10 @@ test('driver view of every car: seat, greenhouse, glass, mirrors', () => {
       assert.ok(w, `${car.id} has a steering wheel`);
       const behind = w.rimX - c.eye[0];
       assert.ok(behind >= 0.5 && behind <= 0.6, `${car.id} eye ${behind.toFixed(3)} m behind the rim`);
-      assert.ok(c.eye[1] > w.top + 0.1, `${car.id} eye over the wheel`);
+      // the formula car sits lowest: its eye just clears the small wheel and the cockpit rim
+      assert.ok(c.eye[1] > w.top + (st.open ? 0.02 : 0.1), `${car.id} eye over the wheel`);
       assert.ok(st.open ? Math.abs(c.eye[2]) < 0.01 : c.eye[2] < 0, `${car.id} left-hand drive (the formula car: centre seat)`);
-      assert.ok(c.view && c.view.pitch > 0.05 && c.view.pitch < 0.25, car.id);
+      assert.ok(c.view && c.view.pitch > (st.open ? 0.02 : 0.05) && c.view.pitch < 0.25, car.id);
       // The file's own glass and mirror glass are replaced by the kit (open car: nothing to replace).
       const left = [];
       c.group.traverse((o) => o.isMesh && /ClearGlass|MirrorGlass/.test(o.material.name) && left.push(o.name));

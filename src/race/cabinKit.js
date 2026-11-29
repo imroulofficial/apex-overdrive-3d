@@ -50,7 +50,7 @@ const C = {
 //   header     the windscreen's top edge ahead of the eye (glass rake: upright GT .. canopy)
 //   pillar     A-pillar face width; wipers 1 or 2; frit band widths (side, bottom, top)
 export const CABIN_STYLES = {
-  default: { behind: 0.55, above: 0.18, inset: 0.03, pitch: 12, yaw: 4, headroom: 0.135, header: 0.34, pillar: 0.055, wipers: 2, wing: null, wingCol: C.satinBlack, frit: [0.05, 0.07, 0.09], headliner: C.headliner, trim: C.softTouch, doorTop: C.softTouch, pillarTrim: C.headliner, wiperCol: C.wiper, beltTrim: C.satinBlack, tint: [0.62, 0.7, 0.68], mirror: [0.2, 0.055] },
+  default: { behind: 0.55, above: 0.18, inset: 0.03, pitch: 7, yaw: 4, headroom: 0.135, header: 0.34, pillar: 0.055, wipers: 2, wing: null, wingCol: C.satinBlack, frit: [0.05, 0.07, 0.09], headliner: C.headliner, trim: C.softTouch, doorTop: C.softTouch, pillarTrim: C.headliner, wiperCol: C.wiper, beltTrim: C.satinBlack, tint: [0.62, 0.7, 0.68], mirror: [0.2, 0.055] },
   // 1960s GT: upright windscreen, thin chrome-edged pillars, tan leather door tops.
   'ag-aurelia': { wing: [0.55, 0.95, 0.865, 0.045, 0.055, 0.035], wingCol: C.chrome,  above: 0.19, header: 0.32, pillar: 0.04, headliner: [0.2, 0.19, 0.17], pillarTrim: [0.2, 0.19, 0.17], doorTop: C.tan, beltTrim: C.chrome, wiperCol: C.chrome, frit: [0.025, 0.035, 0.04], tint: [0.68, 0.74, 0.7], mirror: [0.2, 0.06] },
   // Late-60s muscle: long bonnet, chrome window line, black vinyl.
@@ -58,15 +58,15 @@ export const CABIN_STYLES = {
   // 70s rally saloon: upright seat, big upright windscreen, thin cage tubes behind the pillars.
   'kz-kestrel': { wing: [0.59, 1.07, 0.905, 0.05, 0.055, 0.045],  behind: 0.52, above: 0.21, header: 0.3, pillar: 0.045, cage: true, headliner: [0.13, 0.13, 0.13], pillarTrim: [0.13, 0.13, 0.13], frit: [0.03, 0.04, 0.05], mirror: [0.18, 0.055] },
   // Modern SUV: high seat, tall glass, wide pillars, big mirror.
-  'rb-ridgeback': { wing: [0.57, 1.345, 1.025, 0.1, 0.1, 0.085],  above: 0.22, headroom: 0.15, header: 0.38, pillar: 0.085, headliner: [0.18, 0.175, 0.17], pillarTrim: [0.18, 0.175, 0.17], frit: [0.06, 0.08, 0.1], mirror: [0.27, 0.075] },
+  'rb-ridgeback': { wing: [0.57, 1.345, 1.025, 0.1, 0.1, 0.085],  above: 0.27, headroom: 0.15, header: 0.38, pillar: 0.085, headliner: [0.18, 0.175, 0.17], pillarTrim: [0.18, 0.175, 0.17], frit: [0.06, 0.08, 0.1], mirror: [0.27, 0.075] },
   // Modern EV: large windscreen, glass roof feel (header far ahead, dark tinted top band).
   'rp1-vanta': { wing: [0.58, 1.10, 1.04, 0.09, 0.065, 0.055],  above: 0.18, header: 0.42, pillar: 0.07, headliner: C.headlinerDark, pillarTrim: [0.05, 0.05, 0.055], frit: [0.06, 0.08, 0.12], tint: [0.58, 0.66, 0.68], mirror: [0.22, 0.06] },
   // Mid-engine supercar: low seat, swept thin pillars, Alcantara, one wiper.
-  'mz-monza': { wheel: 'flat', wing: [0.49, 0.945, 1.04, 0.12, 0.07, 0.11],  behind: 0.56, above: 0.15, headroom: 0.115, header: 0.38, pillar: 0.05, wipers: 1, headliner: C.alcantara, pillarTrim: C.alcantara, doorTop: C.carbon, frit: [0.05, 0.07, 0.08], mirror: [0.2, 0.055] },
+  'mz-monza': { wheel: 'flat', wing: [0.49, 0.945, 1.04, 0.12, 0.07, 0.11],  behind: 0.56, above: 0.15, headroom: 0.145, header: 0.42, pillar: 0.05, wipers: 1, headliner: C.alcantara, pillarTrim: C.alcantara, doorTop: C.carbon, frit: [0.05, 0.07, 0.08], mirror: [0.2, 0.055] },
   // Hypercar: lowest seat, canopy glass with a wide view, carbon, one wiper.
-  'rpx-hyperion': { wing: [0.495, 0.795, 0.99, 0.095, 0.06, 0.1],  behind: 0.58, above: 0.13, headroom: 0.105, header: 0.42, pillar: 0.045, wipers: 1, headliner: C.carbon, pillarTrim: C.carbon, doorTop: C.carbon, frit: [0.04, 0.06, 0.07], tint: [0.6, 0.66, 0.7], mirror: [0.18, 0.05] },
+  'rpx-hyperion': { wheel: 'rect', wing: [0.495, 0.795, 0.99, 0.095, 0.06, 0.1],  behind: 0.58, above: 0.14, headroom: 0.15, header: 0.42, pillar: 0.045, wipers: 1, headliner: C.carbon, pillarTrim: C.carbon, doorTop: C.carbon, frit: [0.04, 0.06, 0.07], tint: [0.6, 0.66, 0.7], mirror: [0.18, 0.05] },
   // Formula: open, very low seat, eye just above the cockpit rim, thin centre halo.
-  'tm-tempesta': { open: true, behind: 0.5, above: 0.17, inset: 0, yaw: 0, pitch: 6, halo: true },
+  'tm-tempesta': { open: true, behind: 0.5, above: 0.04, inset: 0, yaw: 0, pitch: 2 },
 };
 
 export function cabinStyle(id) {
@@ -301,11 +301,15 @@ export function buildCabinKit(fit, eye, style, extra = {}) {
   }
   // Wipers parked along the windscreen's base, just outside the glass.
   const wiperAt = (z0, len) => {
-    const p0 = [xb + 0.01, yb + 0.035, z0];
-    const p1 = [xb - sweepB * 0.3, yb + 0.05, z0 - len];
-    T.tube([p0, lerp3(p0, p1, 0.5), p1], 0.007, S.wiperCol, 4);
-    // blade a little above the arm
-    T.box(lerp3([xb, yb + 0.05, z0 + 0.04], [xb - sweepB * 0.25, yb + 0.062, z0 - len], 0.5), [0.008, 0.006, len / 2], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], C.wiper);
+    // lying on the glass, just outside it: a point d metres up the glass from its base
+    const onGlass = (d, lift, z) => [xb - d, yb + (d * (yh - yb)) / Math.max(0.05, xb - xh) + lift, z];
+    const p0 = onGlass(0.02, 0.012, z0);
+    const p1 = onGlass(0.07, 0.012, z0 - len);
+    T.tube([p0, lerp3(p0, p1, 0.5), p1], 0.008, S.wiperCol, 5);
+    // the blade: a little up the glass from the arm, its rubber edge on the glass
+    const b0 = onGlass(0.045, 0.016, z0 + 0.03);
+    const b1 = onGlass(0.09, 0.016, z0 - len);
+    T.tube([b0, lerp3(b0, b1, 0.5), b1], 0.009, C.wiper, 5);
   };
   if (S.wipers === 1) wiperAt(w0 * 0.45, w0 * 1.1);
   else {
@@ -315,8 +319,8 @@ export function buildCabinKit(fit, eye, style, extra = {}) {
   // Rear-view mirror: on the windscreen just under its top, near the centre (to the driver's
   // right), a stem up to the glass, a housing, dark glass toward the driver.
   {
-    const [mw, mh] = S.mirror;
-    const mx = Math.min(xh + 0.14, xb - 0.15);
+    const [mw, mh] = S.mirror.map((v) => v * 0.82);
+    const mx = Math.min(xh + 0.18, xb - 0.12);
     const my = yh - 0.03 - mh / 2 - (mx - xh) * 0.4;
     const mz = 0.03;
     T.tube([[mx + 0.05, my + mh / 2 + 0.05, mz], [mx + 0.03, my + mh * 0.2, mz]], 0.007, C.satinBlack, 5);
@@ -354,10 +358,25 @@ export function buildCabinKit(fit, eye, style, extra = {}) {
       // stalk from the door's top to the housing
       T.tube([[cx - 0.02, belt + 0.01, s * (w0 + 0.02)], [cx, cy - hy * 0.4, s * (cz - hz * 0.6)]], 0.012, C.satinBlack, 6);
       // housing: a rounded shell (two boxes), the glass toward the back
-      T.box([cx + 0.01, cy, s * cz], [hx * 0.85, hy, hz], undefined, S.wingCol, 0.9);
-      T.box([cx + hx * 0.75, cy, s * cz], [hx * 0.25, hy * 0.82, hz * 0.85], undefined, S.wingCol, 0.9);
-      const gx = cx - hx * 0.85 + 0.01 - 0.004;
-      T.quad([gx, cy - hy * 0.85, s * (cz - hz * 0.88)], [gx, cy + hy * 0.85, s * (cz - hz * 0.88)], [gx, cy + hy * 0.85, s * (cz + hz * 0.88)], [gx, cy - hy * 0.85, s * (cz + hz * 0.88)], C.wingGlass, 1.6);
+      // housing: a rounded shell (a superellipse section along the car, tapering forward),
+      // open at the back where the glass sits
+      const ring = (x, k) => Array.from({ length: 14 }, (_, j) => {
+        const a = (j / 14) * Math.PI * 2;
+        const c = Math.cos(a);
+        const sn = Math.sin(a);
+        return [x, cy + Math.sign(sn) * Math.abs(sn) ** 0.55 * hy * k, s * cz + Math.sign(c) * Math.abs(c) ** 0.55 * hz * k];
+      });
+      const rings = [ring(cx - hx * 0.85, 1), ring(cx + hx * 0.1, 0.97), ring(cx + hx * 0.75, 0.75), ring(cx + hx, 0.35)];
+      for (let r = 0; r < rings.length - 1; r++) for (let j = 0; j < 14; j++) T.quad(rings[r][j], rings[r][(j + 1) % 14], rings[r + 1][(j + 1) % 14], rings[r + 1][j], S.wingCol, 0.9);
+      // the glass: a little inside the rim, a lighter sky at the top
+      const gx = cx - hx * 0.8;
+      const g = (a, b) => [gx, cy + a * hy * 0.86, s * cz + b * hz * 0.86];
+      T.quad(g(-1, -1), g(0.1, -1), g(0.1, 1), g(-1, 1), C.wingGlass, 1.3);
+      T.quad(g(0.1, -1), g(1, -1), g(1, 1), g(0.1, 1), C.wingGlass, 2.6);
+      // the rim round the glass
+      const rim = ring(cx - hx * 0.86, 1.0);
+      const inner = ring(cx - hx * 0.8, 0.88);
+      for (let j = 0; j < 14; j++) T.quad(rim[j], rim[(j + 1) % 14], inner[(j + 1) % 14], inner[j], C.satinBlack, 1);
     }
   }
   return { trim: T.geometry(), glass: G.geometry(), points: { xb, yb, xh, yh, w0, w1, belt, xB }, mirrorBoxes, ...extra };
@@ -413,8 +432,8 @@ export const GLASS_FRAGMENT = {
   float low = vKind < 0.5 ? (1.0 - smoothstep(0.02, 0.32, vEdge.z)) * (0.75 + 0.25 * sin(vEdge.x * 9.0)) : 0.0;
   // the sun band: darker tint toward the top of the windscreen
   float sun = vKind < 0.5 ? 1.0 - smoothstep(0.05, 0.2, vEdge.w) : 0.0;
-  vec3 col = uTint * 0.14 + vec3(0.11, 0.12, 0.13) * low;
-  float a = 0.07 + 0.13 * low + 0.22 * sun;
+  vec3 col = uTint * 0.14 + vec3(0.16, 0.17, 0.18) * low;
+  float a = 0.08 + 0.17 * low + 0.22 * sun;
   col = mix(col, vec3(0.02, 0.05, 0.07), sun * 0.8);
   col = mix(col, vec3(0.006, 0.006, 0.007), frit);
   a = mix(a, 1.0, frit);
@@ -586,6 +605,32 @@ export function buildWheel(kind, c, R) {
     // paddles behind the rim, at 3 and 9 o'clock, a little above
     for (const s of [-1, 1]) {
       T.box([cx + 0.04, cy + R * 0.25, cz + s * R * 0.82], [0.004, 0.05, 0.035], undefined, [0.25, 0.25, 0.26], 1.1);
+    }
+  }
+  if (kind === 'rect') {
+    // hypercar: a rectangular racing wheel, grips at the sides, a carbon plate with a display
+    // and coloured buttons, shift lights over the display, paddles behind
+    const hw = R;
+    const hh = R * 0.62;
+    for (const s of [-1, 1]) {
+      // grip: a thick bar, flaring at the top and bottom
+      T.tube([[cx, cy - hh, cz + s * hw * 0.86], [cx, cy - hh * 0.5, cz + s * hw], [cx, cy + hh * 0.5, cz + s * hw], [cx, cy + hh, cz + s * hw * 0.9]], 0.021, C.alcantara, 8);
+      T.box([cx + 0.04, cy + hh * 0.35, cz + s * hw * 0.7], [0.004, 0.055, 0.04], undefined, [0.25, 0.25, 0.26], 1.1);
+    }
+    T.tube([[cx, cy + hh, cz - hw * 0.9], [cx, cy + hh * 1.05, cz], [cx, cy + hh, cz + hw * 0.9]], 0.012, C.carbon, 6);
+    T.tube([[cx, cy - hh, cz - hw * 0.86], [cx, cy - hh * 1.02, cz], [cx, cy - hh, cz + hw * 0.86]], 0.012, C.carbon, 6);
+    T.box([cx + 0.014, cy, cz], [0.01, hh * 0.92, hw * 0.82], undefined, C.carbon, 1.4);
+    // display
+    T.box([cx + 0.002, cy + hh * 0.12, cz], [0.004, hh * 0.32, hw * 0.34], undefined, [0.01, 0.015, 0.02], 1);
+    T.box([cx - 0.001, cy + hh * 0.14, cz], [0.002, hh * 0.12, hw * 0.07], undefined, [0.9, 0.9, 0.95], 2.5);
+    // shift lights: green, red, blue
+    for (let i = 0; i < 9; i++) {
+      const col = i < 3 ? [0.05, 0.8, 0.2] : i < 6 ? [0.95, 0.1, 0.05] : [0.1, 0.3, 1.0];
+      T.box([cx - 0.001, cy + hh * 0.55, cz + (i - 4) * hw * 0.085], [0.003, 0.006, hw * 0.03], undefined, col, 2);
+    }
+    // buttons
+    for (const [a, b, col] of [[-0.45, -0.55, [0.9, 0.5, 0.05]], [-0.45, 0.55, [0.05, 0.5, 0.9]], [-0.7, -0.3, [0.85, 0.85, 0.85]], [-0.7, 0.3, [0.85, 0.1, 0.1]], [0.15, -0.6, [0.2, 0.8, 0.3]], [0.15, 0.6, [0.85, 0.85, 0.85]]]) {
+      T.box([cx - 0.002, cy + a * hh, cz + b * hw], [0.006, 0.011, 0.011], undefined, col, 1.5);
     }
   }
   return T.geometry();
