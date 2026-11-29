@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldLightTint } from './carLook.js';
 import { createNoise2D, fbm, mulberry32, smoothstep } from './noise.js';
 import { grassTexture, rockTexture } from '../render/textures.js';
 import { createVertexPbrMaterial } from '../render/vertexPbr.js';
@@ -702,9 +703,11 @@ export function buildAlpineScenery(scene, renderer, track, def, quality, env = n
       const lakeProxy = new THREE.Mesh(lake.geometry, water);
       lakeProxy.position.copy(lake.position);
       envScene.add(lakeProxy);
-      const land = basic(landColor);
+      // v79: land, peaks, pines and the village in the light of this weather (race/carLook.js).
+      const tint = worldLightTint(sun, hemi, sunDir);
+      const land = basic(landColor.clone().multiply(tint));
       for (const m of terrain.meshes) envScene.add(new THREE.Mesh(m.geometry, land));
-      const vc = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(envLight, envLight, envLight) });
+      const vc = new THREE.MeshBasicMaterial({ vertexColors: true, color: tint.clone().multiplyScalar(envLight) });
       envScene.add(new THREE.Mesh(peaks.geometry, vc));
       const trees = new THREE.InstancedMesh(pines.geometry, vc, pines.count);
       trees.instanceMatrix = pines.instanceMatrix;

@@ -10,6 +10,7 @@ import { Vehicle, statsToParams, NITRO } from './vehicle.js';
 import { DriftChain } from './driftChain.js';
 import { AIDriver } from './ai.js';
 import { CarFactory, ContactShadows, FLAME, LIGHTS } from './raceCars.js';
+import { LocalLights, sunShadowLevel } from './carLook.js';
 import { carById } from '../data/cars.js';
 import { loadCar } from '../assets/modelLoader.js';
 import { shownPaintColor } from '../garage/carPaint.js';
@@ -96,6 +97,8 @@ export class Race {
     this.ready = false;
     this.running = false;
     this.frame = this.frame.bind(this);
+    // How far a car is under cover (a tunnel), from its last local-light lookup.
+    this.coverOf = (r) => r.lightHint?.cover ?? 0;
     this.resize = this.resize.bind(this);
     this.tuner = new RaceQuality();
     // Frame pacing and dynamic resolution while racing (render/frameGovernor.js).
@@ -168,6 +171,13 @@ export class Race {
     if (this.factory.sharedMeshes.length) this.scene.add(...this.factory.sharedMeshes);
     this.contactShadows = new ContactShadows();
     this.scene.add(this.contactShadows.mesh);
+    // v79: the light pools of street lamps, neon and tunnel lamps along the road, which light
+    // the cars driving under them (race/carLook.js), and the sun's shadow: soft edges (PCF
+    // radius, a uniform), and a finer map on High around the player's car.
+    this.localLights = new LocalLights(this.track, this.scenery.lightPools ?? [], { tunnels: this.def.tunnels });
+    const shadow = this.scenery.sun.shadow;
+    shadow.radius = 2.6;
+    if (quality === 'high' && !this.liteCars) shadow.mapSize.set(1024, 1024);
     this.skids = new SkidMarks(this.scene);
     const dot = softDotTexture();
     this.smoke = new Particles(this.scene, { count: 360, texture: dot });
@@ -306,11 +316,38 @@ export class Race {
     this.bloom.setParams(w.bloom);
     // Lights on at dusk, at night and in fog, rain or snow.
     LIGHTS.on = w.sun.intensity < 1.25 || w.sun.elevation < 0.1;
+    this.applySunShadow();
     // Cars, glass and puddles reflect the coast under this sky: bake it into the environment
     // cubemap from just above the start line (proxies only, so no car reflects itself).
     const f = fwd.frame(0, {});
     this.culling?.restoreAll();
     this.scenery.bakeEnvironment(new THREE.Vector3(f.x, fwd.roadY(0) + 6, f.z));
+  }
+
+  // How hard the sun's shadows are under this weather (race/carLook.js sunShadowLevel): none at
+  // night or under storm cloud, the player's shadow-map shadow fading with it (a uniform, so no
+  // program changes), and the contact shadows leaning away from the sun for every car that
+  // has no shadow-map shadow (rivals; the player on the low tier).
+  applySunShadow() {
+    const w = this.weather;
+    const sun = this.scenery?.sun;
+    if (!w || !sun || !this.contactShadows) return;
+    const level = sunShadowLevel(w);
+    sun.shadow.intensity = Math.min(1, level * 2);
+    const casts = Boolean(this.renderer.shadowMap.enabled && sun.castShadow && sun.shadow.intensity > 0.3);
+    this.contactShadows.setSun(this.scenery.sunDir, level, casts);
+  }
+
+  // Each car's local light (pools of street light and neon on the road under it) into its
+  // look uniforms (race/carLook.js). No allocation: one projection hint per racer.
+  lightCars() {
+    if (this.localLights.empty) return;
+    for (const r of this.racers) {
+      const look = r.visual?.look;
+      if (!look || !r.vehicle) continue;
+      r.lightHint ??= { i: -1, cover: 0 };
+      this.localLights.at(r.vehicle.pos.x, r.vehicle.pos.z, r.lightHint, look.uLocal.value);
+    }
   }
 
   // Swaps the player's car between races (garage selection changed). Physics is untouched:
@@ -523,6 +560,7 @@ export class Race {
       this.scene.traverse((o) => o.material && [].concat(o.material).forEach((m) => (m.needsUpdate = true)));
     }
     this.scenery.sun.castShadow = this.renderer.shadowMap.enabled;
+    this.applySunShadow();
     this.reset({ stats });
     if (startNitro) this.player.vehicle.nitro = NITRO.max;
     this.chase.resetFreeLook();
@@ -932,7 +970,8 @@ export class Race {
   syncWheels() {
     this.factory.syncWheels();
     for (const f of this.rivalFactoryList) f.syncWheels();
-    this.contactShadows.sync(this.racers);
+    this.lightCars();
+    this.contactShadows.sync(this.racers, this.coverOf);
   }
 
   toPhase(p) {
