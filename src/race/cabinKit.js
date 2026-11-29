@@ -456,10 +456,13 @@ export const SCREEN_CELLS = {
 export function screenCanvas(doc = globalThis.document) {
   const c = doc?.createElement?.('canvas');
   if (!c?.getContext) return null;
-  c.width = 1024;
-  c.height = 512;
+  // drawn in a 1024 x 512 layout at half size: 0.5 MB on the GPU with no mipmaps (the screens
+  // are a few hundred pixels wide on a phone), so the cockpit stays as light as v76's
+  c.width = 512;
+  c.height = 256;
   const g = c.getContext('2d');
   if (!g) return null;
+  g.scale(0.5, 0.5);
   const map = (x, y, w, h) => {
     g.fillStyle = '#0d1620';
     g.fillRect(x, y, w, h);

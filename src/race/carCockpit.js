@@ -546,11 +546,17 @@ export class CarCockpit {
         screenBezels(B, this.eye, screens);
         trim = mergeGeometries([kit.trim, B.geometry()]);
         kit.trim.dispose();
-        const canvas = screenCanvas();
-        if (canvas) {
-          const tex = this.keep(new THREE.CanvasTexture(canvas));
-          tex.colorSpace = THREE.SRGBColorSpace;
-          this.screenMaterial = inFront(new THREE.MeshBasicMaterial({ name: 'CabinScreens', map: tex, color: 0xd8d8d8, side: THREE.DoubleSide }));
+        // low tier: plain lit-glass panels, no texture (the cockpit's GPU memory stays at v76's)
+        const canvas = this.tier === 'low' ? null : screenCanvas();
+        if (canvas || this.tier === 'low') {
+          let tex = null;
+          if (canvas) {
+            tex = this.keep(new THREE.CanvasTexture(canvas));
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.generateMipmaps = false;
+            tex.minFilter = THREE.LinearFilter;
+          }
+          this.screenMaterial = inFront(new THREE.MeshBasicMaterial({ name: 'CabinScreens', map: tex, color: tex ? 0xd8d8d8 : 0x1c3a52, side: THREE.DoubleSide }));
           this.screens = new THREE.Mesh(screenGeometry(this.eye, screens), this.screenMaterial);
           this.screens.name = 'car-cockpit-screens';
           root.add(this.screens);
