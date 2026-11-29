@@ -23,7 +23,7 @@ const LOWEND = process.argv.includes('--lowend');
 const QUALITY = LOWEND ? null : arg('quality', 'medium');
 const AT = Number(arg('at', 5));
 const LABEL = arg('label', LOWEND ? 'lowend' : QUALITY);
-const STAGES = { day: 'ec-01', night: 'nc-01' };
+const STAGES = Object.fromEntries(Object.entries({ day: 'ec-01', night: 'nc-01' }).filter(([k]) => arg('stages', 'day,night').split(',').includes(k)));
 const [W, H, DPR] = [915, 412, 1.5];
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');

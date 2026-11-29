@@ -54,8 +54,9 @@ test('driver\'s eye: a real seat\'s distance behind and above the wheel, under t
   assert.equal(eye[2], -0.38);
   // Never forward of or higher than the file's own eye.
   assert.deepEqual(driverEye([-0.9, 1.4, 0], [0.1, 0.8, 0], 2), [-0.9, 1.4, 0]);
-  // A real seat's field of view (vertical, degrees): 58 at rest.
-  assert.equal(64 + COCKPIT.fov, 58);
+  // v77: a real seat's field of view (vertical, degrees): 57 at rest, 60 at most.
+  assert.equal(64 + COCKPIT.fov, 57);
+  assert.ok(64 + COCKPIT.fov + COCKPIT.speedFov + COCKPIT.nitroFov[1] <= 60);
 });
 
 test('cabin cut: only the materials it is given, a uniform that cuts nothing at rest', () => {

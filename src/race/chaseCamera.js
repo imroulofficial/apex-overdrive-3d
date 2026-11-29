@@ -36,7 +36,9 @@ export const FOLLOW_YAW = { travelFrom: 3, travelTo: 12, travel: 0.5, drift: 0.6
 // `minY`..`maxY` of the car's origin), `side` metres left of the centre line (left-hand drive).
 // A narrower view than the follow views (v76: a real seat's field of view, about 58 degrees
 // tall) and a small FOV kick with speed, so the cockpit stays put on screen.
-export const COCKPIT = { back: 2.2, minX: -0.7, below: 0.3, minY: 0.82, maxY: 1.25, side: -0.36, ahead: 30, drop: 1.6, fov: -6, speedFov: 4, shake: 0.25 };
+// v77: 57 degrees tall at rest (a real seat's view), at most 60 with speed and nitro; the car's own
+// cabin also says where the eye looks (setOwnEye: a little down, a little in toward the centre).
+export const COCKPIT = { back: 2.2, minX: -0.7, below: 0.3, minY: 0.82, maxY: 1.25, side: -0.36, ahead: 30, drop: 1.6, fov: -7, speedFov: 2, nitroFov: [0.5, 1], shake: 0.2 };
 // The driver's head in the cockpit, in metres in the car's frame, all of it small and eased
 // (no motion sickness): braking pitches it forward and down (`brake` m per m/s², up to
 // `maxFwd`), accelerating presses it back (`accel`, up to `maxBack`); cornering leans it to
@@ -249,20 +251,25 @@ export class ChaseCamera {
   cockpitFor(car, pos, look) {
     const e = this.ownEye ? Object.assign(this.eye, this.ownEye) : cockpitEye(this.size, this.eye);
     const h = this.head;
+    const v = this.ownView;
+    const drop = v ? COCKPIT.ahead * Math.tan(v.pitch) : COCKPIT.drop;
+    const side = v ? COCKPIT.ahead * Math.tan(v.yaw) : 0;
     if (this.frame && !this.freeLooking) {
       // On the car body's own frame (v76), like the cabin round it.
       pos.set(e.x + h.x, e.y + h.y, e.z + h.z).applyMatrix4(this.frame);
-      look.set(e.x + h.x + COCKPIT.ahead, e.y + h.y - COCKPIT.drop, e.z + h.z).applyMatrix4(this.frame);
+      look.set(e.x + h.x + COCKPIT.ahead, e.y + h.y - drop, e.z + h.z + side).applyMatrix4(this.frame);
       return;
     }
     this.carPoint(car, e.x + h.x, e.y + h.y, e.z + h.z, pos);
-    this.aim(car, pos, look, COCKPIT.ahead, COCKPIT.drop);
+    this.aim(car, pos, look, COCKPIT.ahead, drop);
   }
 
   // The car's own driver's eye (extras.apex.eye in the car's frame: x forward, y up, z right),
   // or null for the eye fitted to the model's nose and roof (cockpitEye).
-  setOwnEye(eye) {
+  // `view` (v77): where that eye looks, { pitch, yaw } in radians (down, toward the centre).
+  setOwnEye(eye, view = null) {
     this.ownEye = eye ? { x: eye.x, y: eye.y, z: eye.z } : null;
+    this.ownView = eye && view ? { pitch: view.pitch, yaw: view.yaw } : null;
   }
 
   resetHead() {
@@ -433,7 +440,7 @@ export class ChaseCamera {
       cam.position.copy(this.pos);
       this.camY = this.pos.y;
       const speedK = Math.min(1, car.speed / 70);
-      const targetFov = BASE_FOV + COCKPIT.fov + speedK * COCKPIT.speedFov + (boostTier === 2 ? 10 : boostTier === 1 ? 5 : 0);
+      const targetFov = BASE_FOV + COCKPIT.fov + speedK * COCKPIT.speedFov + (boostTier === 2 ? COCKPIT.nitroFov[1] : boostTier === 1 ? COCKPIT.nitroFov[0] : 0);
       this.fov += (targetFov - this.fov) * expK(dt, targetFov > this.fov ? 6 : 2.5);
       this.applyShake(cam, boostTier, COCKPIT.shake, dt);
       if (this.frame) cam.up.setFromMatrixColumn(this.frame, 1).normalize();

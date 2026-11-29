@@ -16,7 +16,9 @@ import {
   shiftLit,
   skyGradient,
 } from './cockpit.js';
-import { buildCabinFrame, driverEye } from './cabinFrame.js';
+import { buildCabinFrame } from './cabinFrame.js';
+import { buildCabinKit, buildWheel, cabinStyle, carScreens, screenBezels, screenCanvas, screenGeometry, seatEye, Builder, GLASS_VERTEX, GLASS_FRAGMENT } from './cabinKit.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 
 // The car's own driver-view cabin (versionCode 75): `<car>_cockpit.glb`, built with the car in
@@ -52,6 +54,8 @@ function tint(g) {
 
 // Share of the cabin's baked night light shown by day (glow 0); all of it at glow 1.
 const CABIN_DAY_GLOW = 0.3;
+// Bounce light in the cabin (v77): by day, at night and in tunnels.
+const CABIN_LIFT = [0.55, 0.08];
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -247,6 +251,56 @@ function trimMaterial() {
   return m;
 }
 
+// The cabin file's own pieces above the dash (its pillar trims, headliner, mirror and stalk) are
+// cut away where the greenhouse kit (cabinKit.js) draws them now: above `y` (over the dash and
+// the wheel), and above the beltline at the sides. `uCabinInv` takes world space to the cabin's
+// own frame (CarCockpit.update keeps it current).
+const CUT_VERTEX = 'uniform mat4 uCabinInv;\nvarying vec3 vCabinPos;';
+const CUT_FRAGMENT = 'uniform vec4 uCabinCut;\nuniform float uCabinLift;\nvarying vec3 vCabinPos;';
+function withCut(m, uniforms) {
+  const inner = m.onBeforeCompile;
+  const key = m.customProgramCacheKey();
+  m.onBeforeCompile = (shader, renderer) => {
+    inner.call(m, shader, renderer);
+    shader.uniforms.uCabinInv = uniforms.uCabinInv;
+    shader.uniforms.uCabinCut = uniforms.uCabinCut;
+    shader.uniforms.uCabinLift = uniforms.uCabinLift;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `${CUT_VERTEX}\nvoid main() {`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvCabinPos = (uCabinInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${CUT_FRAGMENT}\nvoid main() {`)
+      .replace(/void main\(\) \{\n/, 'void main() {\n  if (vCabinPos.y > uCabinCut.x || (vCabinPos.y > uCabinCut.y && abs(vCabinPos.z) > uCabinCut.z && vCabinPos.x > uCabinCut.w)) discard;\n')
+      // The light that comes in through the glass and bounces round a real cabin (sky, dash,
+      // seats): the lit tiers' cabin stays readable instead of going black away from the sun.
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uCabinLift;');
+  };
+  m.customProgramCacheKey = () => `${key}|cabin-cut`;
+  return m;
+}
+
+// The greenhouse's glass (cabinKit.js): one transparent draw, unlit, its frit, tint and the
+// dash's reflection worked out per pixel from each panel's edge distances.
+function kitGlassMaterial(tint) {
+  const m = new THREE.MeshBasicMaterial({ name: 'CabinGlass', transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  m.userData.shade = { value: 1 };
+  m.userData.shadeK = 1 / 1.4;
+  m.onBeforeCompile = (shader) => {
+    drawOnTop(shader);
+    shader.uniforms.uTint = { value: new THREE.Color(...tint) };
+    shader.uniforms.uGlassShade = m.userData.shade;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `${GLASS_VERTEX.head}\nvoid main() {`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${GLASS_VERTEX.body}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${GLASS_FRAGMENT.head}\nvoid main() {`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${GLASS_FRAGMENT.body}`);
+  };
+  m.customProgramCacheKey = () => 'car-cabin-glass';
+  m.fog = false;
+  return m;
+}
+
 // Gear (big) over the speed (three digits) between the two big dials and a row of shift lights
 // above them, in the shared cluster's shader (digits and lights by uniforms only). Built in a
 // frame facing the driver: x toward the dash, y up, z right; sizes in metres.
@@ -424,26 +478,113 @@ export class CarCockpit {
     }
     this.displayUniforms = this.displayMaterial?.uniforms ?? null;
 
-    // The roof and pillars seen from the seat (v76, race/cabinFrame.js): one clean unlit mesh
-    // fitted to the car's glass; the player body is cut away inside `clipBox` (raceCars.js
-    // cabinClip) so its decimated roof never shows from inside.
-    const frame = buildCabinFrame(root, this.meta.eye);
-    this.clipBox = frame?.box ?? null;
-    if (frame) {
+    // The seat and the greenhouse round it (v77, race/cabinKit.js): the eye 0.50-0.60 m behind
+    // the wheel's rim at the car's seat height, the headliner just over the head, slim pillars
+    // from the windscreen's real base, glass you can see (frit, tint, reflection, wipers), a
+    // small mirror. The file's own glass, mirror glass and the v76 frame give way to it; the
+    // player body is still cut away inside the greenhouse (`clipBox`, raceCars.js cabinClip).
+    this.style = cabinStyle(this.meta.id);
+    const fitted = buildCabinFrame(root, this.meta.eye);
+    this.clipBox = fitted?.box ?? null;
+    this.clipRoot = root;
+    this.eye = this.meta.eye ?? null;
+    this.view = null;
+    root.updateMatrixWorld(true);
+    const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    if (this.wheel) {
+      const wb = new THREE.Box3();
+      const pb = new THREE.Box3();
+      this.wheel.updateMatrixWorld(true);
+      this.wheel.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        wb.union(pb.copy(o.geometry.boundingBox).applyMatrix4(_m.multiplyMatrices(toRoot, o.matrixWorld)));
+      });
+      if (!wb.isEmpty()) {
+        this.wheelBounds = { rimX: wb.min.x, top: wb.max.y, cz: (wb.min.z + wb.max.z) / 2 };
+        const seat = seatEye(this.wheelBounds, this.style);
+        this.eye = seat.eye;
+        this.view = seat.view;
+      }
+    }
+    // A wheel of the car's own kind where the file's does not have it (cabinKit.js buildWheel).
+    if (this.style.wheel && this.wheel) {
+      const inv = new THREE.Matrix4().copy(this.wheel.matrixWorld).invert();
+      const lb = new THREE.Box3();
+      const pb = new THREE.Box3();
+      const old = [];
+      this.wheel.traverse((o) => {
+        if (!o.isMesh) return;
+        lb.union(pb.copy(o.geometry.boundingBox).applyMatrix4(_m.multiplyMatrices(inv, o.matrixWorld)));
+        old.push(o);
+      });
+      if (!lb.isEmpty()) {
+        const c = lb.getCenter(new THREE.Vector3());
+        const R = Math.max(lb.max.y - lb.min.y, lb.max.z - lb.min.z) / 2 - 0.016;
+        for (const o of old) o.visible = false;
+        this.wheelMaterial = this.wheelMaterial ?? trimMaterial();
+        this.ownWheel = new THREE.Mesh(buildWheel(this.style.wheel, [c.x, c.y, c.z], R), this.wheelMaterial);
+        this.ownWheel.name = 'car-cockpit-wheel';
+        this.wheel.add(this.ownWheel);
+        this.materials.push(this.wheelMaterial);
+        this.unlit.push(this.wheelMaterial);
+      }
+    }
+    const kit = !this.style.open && fitted && this.eye ? buildCabinKit(fitted.fit, this.eye, this.style) : null;
+    if (kit) {
+      // The file's own glass (door windows included) and its mirror glass are replaced.
+      const drop = [];
+      root.traverse((o) => {
+        if (o.isMesh && (/ClearGlass/i.test(o.material?.name ?? '') || o.material?.name === 'MirrorGlass')) drop.push(o);
+      });
+      for (const o of drop) o.removeFromParent();
+      // Per-car screens (EV, SUV) with their bezels in the trim.
+      const screens = carScreens(this.meta.id, this.wheelBounds, this.eye);
+      let trim = kit.trim;
+      if (screens.length) {
+        const B = new Builder();
+        screenBezels(B, this.eye, screens);
+        trim = mergeGeometries([kit.trim, B.geometry()]);
+        kit.trim.dispose();
+        // low tier: plain lit-glass panels, no texture (the cockpit's GPU memory stays at v76's)
+        const canvas = this.tier === 'low' ? null : screenCanvas();
+        if (canvas || this.tier === 'low') {
+          let tex = null;
+          if (canvas) {
+            tex = this.keep(new THREE.CanvasTexture(canvas));
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.generateMipmaps = false;
+            tex.minFilter = THREE.LinearFilter;
+          }
+          this.screenMaterial = inFront(new THREE.MeshBasicMaterial({ name: 'CabinScreens', map: tex, color: tex ? 0xd8d8d8 : 0x13283a, side: THREE.DoubleSide }));
+          this.screens = new THREE.Mesh(screenGeometry(this.eye, screens), this.screenMaterial);
+          this.screens.name = 'car-cockpit-screens';
+          root.add(this.screens);
+          this.materials.push(this.screenMaterial);
+        }
+      }
       this.frameMaterial = trimMaterial();
-      this.frame = new THREE.Mesh(frame.geometry, this.frameMaterial);
+      this.frame = new THREE.Mesh(trim, this.frameMaterial);
       this.frame.name = 'car-cockpit-frame';
       root.add(this.frame);
       this.materials.push(this.frameMaterial);
       this.unlit.push(this.frameMaterial);
-    }
-    this.clipRoot = root;
-    // The driver's eye (model frame): moved back from the wheel to a real seat's distance.
-    this.eye = this.meta.eye ?? null;
-    if (this.eye && this.wheel) {
-      root.updateMatrixWorld(true);
-      const c = new THREE.Box3().setFromObject(this.wheel).getCenter(new THREE.Vector3()).applyMatrix4(_m.copy(root.matrixWorld).invert());
-      this.eye = driverEye(this.eye, c.toArray(), frame ? frame.fit.yt : Infinity);
+      if (kit.glass) {
+        this.glassMaterial = kitGlassMaterial(this.style.tint);
+        this.glass = new THREE.Mesh(kit.glass, this.glassMaterial);
+        this.glass.name = 'car-cockpit-glass';
+        this.glass.renderOrder = 2;
+        root.add(this.glass);
+        this.materials.push(this.glassMaterial);
+        this.unlit.push(this.glassMaterial);
+      }
+      this.kitPoints = kit.points;
+      this.mirrorBoxes = kit.mirrorBoxes ?? null;
+      if (kit.points) {
+        const P = kit.points;
+        this.cut = { uCabinLift: { value: CABIN_LIFT[0] }, uCabinInv: { value: new THREE.Matrix4() }, uCabinCut: { value: new THREE.Vector4(Math.max(this.wheelBounds.top + 0.06, P.yb + 0.05), P.belt + 0.012, P.w0 - 0.13, this.eye[0] - 0.4) } };
+        for (const m of mats.values()) withCut(m, this.cut);
+      }
     }
 
     group.traverse((o) => {
@@ -502,6 +643,10 @@ export class CarCockpit {
       chase.carPoint(car, 0, 0, 0, this.group.position);
       this.group.rotation.set(0, car.heading, car.pitch);
     }
+    if (this.cut) {
+      this.group.updateMatrixWorld();
+      this.cut.uCabinInv.value.copy(this.clipRoot.matrixWorld).invert();
+    }
     this.time += dt;
     this.wheelAngle += (steer * WHEEL_LOCK - this.wheelAngle) * Math.min(1, dt * WHEEL_RATE);
     if (this.wheel) {
@@ -517,6 +662,7 @@ export class CarCockpit {
     }
     this.glow += (glow - this.glow) * Math.min(1, dt * 3);
     this.gaugeUniforms.uGlow.value = this.glow;
+    if (this.cut) this.cut.uCabinLift.value = CABIN_LIFT[0] + (CABIN_LIFT[1] - CABIN_LIFT[0]) * this.glow;
     for (const g of this.glowMaterials) setGlow(g.m, g.full * (CABIN_DAY_GLOW + (1 - CABIN_DAY_GLOW) * this.glow));
     // The unlit low-tier cabin has no sun or lamps on it: it dims by itself at night and in tunnels.
     for (const m of this.unlit) m.userData.shade.value = (m.userData.shadeK ?? 1) * (1.4 - 0.9 * this.glow); // by day a little over the atlas (no sun on it), at night half
@@ -538,14 +684,20 @@ export class CarCockpit {
 
   // View space -> the clip box's unit cube (raceCars.js cabinClip), for this frame's camera.
   // Null when the cabin has no frame (an open car): nothing of the body is cut away.
-  clipMatrix(camera, out) {
+  // `mirrors` (v77): two more matrices for the body's wing mirrors (cut where the kit draws its
+  // own); left at nothing-cut when the car has none listed.
+  clipMatrix(camera, out, mirrors = null) {
     if (!this.clipBox) return null;
     this.group.updateMatrixWorld(true);
-    const b = this.clipBox;
-    b.getCenter(_a);
-    b.getSize(_b).multiplyScalar(0.5);
-    out.makeTranslation(-_a.x, -_a.y, -_a.z).premultiply(_m.makeScale(1 / _b.x, 1 / _b.y, 1 / _b.z));
-    out.multiply(_m.copy(this.clipRoot.matrixWorld).invert()).multiply(camera.matrixWorld);
+    const toBox = (b, m) => {
+      b.getCenter(_a);
+      b.getSize(_b).multiplyScalar(0.5);
+      m.makeTranslation(-_a.x, -_a.y, -_a.z).premultiply(_m.makeScale(1 / _b.x, 1 / _b.y, 1 / _b.z));
+      m.multiply(_m.copy(this.clipRoot.matrixWorld).invert()).multiply(camera.matrixWorld);
+      return m;
+    };
+    toBox(this.clipBox, out);
+    if (mirrors) for (let i = 0; i < 2; i++) if (this.mirrorBoxes?.[i]) toBox(this.mirrorBoxes[i], mirrors[i]);
     return out;
   }
 
@@ -562,6 +714,9 @@ export class CarCockpit {
     for (const t of this.textures) t.dispose();
     if (this.display) this.display.geometry.dispose();
     if (this.frame) this.frame.geometry.dispose();
+    if (this.glass) this.glass.geometry.dispose();
+    if (this.screens) this.screens.geometry.dispose();
+    if (this.ownWheel) this.ownWheel.geometry.dispose();
     for (const o of this.mirrorMeshes) o.geometry.dispose();
   }
 }

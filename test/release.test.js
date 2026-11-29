@@ -14,7 +14,7 @@ test('package.json, build.gradle and the About line agree on 1.0.0 (code 76)', a
   assert.equal(pkg.version, '1.0.0');
   assert.equal(GAME.version, pkg.version);
   assert.match(gradle, /versionName "1\.0\.0"/);
-  assert.match(gradle, /versionCode 76\b/);
+  assert.match(gradle, /versionCode 77\b/);
   assert.doesNotMatch(await read('.github/workflows/build-aab.yml'), /-PversionCode/);
 });
 
