@@ -9,14 +9,13 @@ import { SmashProps } from './props.js';
 import { Vehicle, statsToParams, NITRO } from './vehicle.js';
 import { DriftChain } from './driftChain.js';
 import { AIDriver } from './ai.js';
-import { CarFactory, ContactShadows, FLAME, LIGHTS, PLAYER_FRONT } from './raceCars.js';
+import { CarFactory, ContactShadows, FLAME, LIGHTS, PLAYER_CABIN, PLAYER_FRONT, clearCabinClip } from './raceCars.js';
 import { carById } from '../data/cars.js';
 import { loadCar, loadCarCockpit } from '../assets/modelLoader.js';
 import { shownPaintColor } from '../garage/carPaint.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { Cockpit, gearGlyph } from './cockpit.js';
 import { CarCockpit } from './carCockpit.js';
-import { DoorWindows } from './doorWindows.js';
 import { cockpitTier, loadCockpitAsset } from './cockpitAsset.js';
 import { tunnelShade } from './alpineSetPieces.js';
 import { Gearbox } from '../audio/gearbox.js';
@@ -40,11 +39,22 @@ import { RaceQuality } from './quality.js';
 import { unifyProgramStates } from '../render/programStates.js';
 import { collideCars } from './contact.js';
 import { FixedStep, STEP } from './fixedStep.js';
+import { FrameGovernor } from '../render/frameGovernor.js';
 
 // One race on a track: owns the 3D scene, the cars, the race state machine
 // (intro → countdown → racing → finished) and reports to the HUD every frame. What kind of
 // race it is (who is on the grid, how it ends, extra rules) comes from the stage's game mode
 // (race/modes/index.js); the host tracks every car's distance along the stage's course.
+
+// Step timer for the loading report: lap(name) adds the ms since the last lap to out[name].
+function loadLap(out) {
+  let t = performance.now();
+  return (name) => {
+    const now = performance.now();
+    out[name] = (out[name] ?? 0) + Math.round(now - t);
+    t = now;
+  };
+}
 
 // The longest frame the clock takes in one go (a stalled tab); fixed steps: race/fixedStep.js.
 const MAX_FRAME = 0.1;
@@ -93,6 +103,8 @@ export class Race {
     this.frame = this.frame.bind(this);
     this.resize = this.resize.bind(this);
     this.tuner = new RaceQuality();
+    // Frame pacing and dynamic resolution while racing (render/frameGovernor.js).
+    this.governor = new FrameGovernor();
   }
 
   // Builds the world once (procedural, a few hundred ms) and pre-compiles its shaders.
@@ -101,7 +113,10 @@ export class Race {
   async prepare({ quality, manual = false, paint, car, look = {}, stage }) {
     if (this.ready) return;
     const renderer = this.renderer;
+    // Where the loading time goes (ms per step, tools/perf/loading.mjs reads it).
+    const lap = loadLap((this.loadTimings = {}));
     this.quality = quality;
+    this.manual = manual;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(64, 1, 0.3, 3200);
     this.camera.layers.enable(1); // the cockpit (race/cockpit.js) lives on layer 1
@@ -122,9 +137,11 @@ export class Race {
     this.tracks = { forward: this.track, reverse: null };
     // Bundled CC0 scans (road, ground, bark, fronds, rocks); loaded once per session.
     const env = await loadEnvAssets(renderer);
+    lap('envAssets');
     this.scenery = (SCENERY[this.def.biome] ?? buildScenery)(this.scene, renderer, this.track, this.def, quality, env);
     const meshes = buildTrackMeshes(this.track, renderer, { groundMaterial: this.scenery.groundMaterial, env });
     this.scene.add(meshes);
+    lap('scenery+track');
     this.wet = meshes.userData.wet; // shared rain uniform: asphalt, kerbs, bridge, trails
     this.directional = { forward: meshes.getObjectByName('directional'), reverse: null };
     this.props = new SmashProps(this.track, this.def, this.scene);
@@ -149,12 +166,15 @@ export class Race {
     this.lens = new LensDrops();
     this.bloom = new MobileBloom(renderer);
     this.weather = null;
+    lap('setPieces+weather');
 
     // The player drives the textured track model of their car; every rival drives the light
     // LOD of the roster car it is assigned (data/rivals.js), one factory per model.
     this.rivalFactories = new Map(); // car id -> Promise<CarFactory>
     this.rivalFactoryList = []; // the ones that have loaded
-    this.factory = new CarFactory(await playerJob, { lite: this.liteCars, twins: this.playerTwins() });
+    const playerTemplate = await playerJob;
+    lap('playerModelWait');
+    this.factory = new CarFactory(playerTemplate, { lite: this.liteCars, twins: this.playerTwins() });
     this.playerCarKey = lookKey(car, look);
     this.playerFeel = car.feel;
     // (Object3D.add() with no arguments logs an error, so empty lists are skipped.)
@@ -173,7 +193,6 @@ export class Race {
     // counter and the gear readout.
     this.cockpit = null;
     this.cockpitShown = null;
-    this.windows = new DoorWindows();
     this.cockpitProj = { i: -1 };
     this.nightGlow = 0;
     this.gearbox = new Gearbox();
@@ -186,14 +205,18 @@ export class Race {
     this.factory.frontDrawPlayer(player);
     PLAYER_FRONT.value = 0;
     this.scene.add(player.root);
+    lap('playerCar');
     await this.buildCockpit(car, cockpitJob);
+    lap('cockpit');
     this.racers = [this.player];
     this.pool = new Map(); // rival id -> racer, built on demand per stage
     // One shader program per material for the whole race (render/programStates.js), then
     // static scenery is culled per cell from here on (render/culling.js).
     unifyProgramStates(this.scene);
     this.culling = new SceneCulling(this.scene);
+    lap('culling');
     await this.setStage(stage, { compile: false });
+    lap('stage+rivals');
 
     this.shadowState = renderer.shadowMap.enabled;
     window.addEventListener('resize', this.resize);
@@ -202,6 +225,7 @@ export class Race {
     this.reset({ stats: null });
     this.chase.snap(this.player.vehicle);
     await renderer.compileAsync(this.scene, this.camera);
+    lap('shaders');
     this.ready = true;
   }
 
@@ -349,8 +373,8 @@ export class Race {
   }
 
   // The player car's cabin: its own cockpit model when it has one (race/carCockpit.js), else
-  // the shared cabin (race/cockpit.js, loaded only then). Its eye, cockpit effects and door
-  // windows come with it.
+  // the shared cabin (race/cockpit.js, loaded only then). Its eye and cockpit effects come
+  // with it. The windows are always closed (v76: no window button).
   async buildCockpit(car, job = loadCarCockpit(car, { tier: this.cockpitTier })) {
     const own = await job;
     if (this.cockpit) {
@@ -361,7 +385,7 @@ export class Race {
     if (own) {
       const meta = own.meta ?? t.meta ?? {};
       this.cockpit = new CarCockpit({ source: own.scene, meta, modelMatrix: t.modelMatrix, tier: this.cockpitTier });
-      const eye = meta.eye ? new THREE.Vector3().fromArray(meta.eye).applyMatrix4(t.modelMatrix) : null;
+      const eye = this.cockpit.eye ? new THREE.Vector3().fromArray(this.cockpit.eye).applyMatrix4(t.modelMatrix) : null;
       this.chase.setOwnEye(eye);
       // In the car's own cabin: no nitro streaks across the glass, smoke and sparks fade out
       // near the eye (extras.apex.cockpitFx).
@@ -372,30 +396,6 @@ export class Race {
       this.cockpitFx = null;
     }
     this.scene.add(this.cockpit.group);
-    this.setWindowsNow(0);
-  }
-
-  // Door windows (cockpit view, cars with extras.apex.windows): the HUD button toggles them
-  // down and up; each race starts with them closed. Never saved.
-  get windowsAvailable() {
-    return Boolean(this.cockpit?.windowNodes?.length);
-  }
-
-  toggleWindows() {
-    return this.windows.toggle({ cockpitView: Boolean(this.cockpitShown), available: this.windowsAvailable });
-  }
-
-  setWindowsNow(k) {
-    this.windows.reset(k);
-    this.cockpit?.setWindows?.(k);
-    this.player?.visual.setWindows(k);
-  }
-
-  updateWindows(dt) {
-    const k = this.windows.step(dt);
-    if (k === null) return;
-    this.cockpit.setWindows?.(k);
-    this.player.visual.setWindows(k);
   }
 
   // The follow views and the driver's eye need the model's nose and roof line.
@@ -442,7 +442,7 @@ export class Race {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const ph = h * this.renderer.getPixelRatio();
+    const ph = h * this.renderer.getPixelRatio() * (this.bloom?.scale ?? 1);
     this.smoke.setViewport(ph, this.camera.fov);
     this.sparks.setViewport(ph, this.camera.fov);
     this.waterfall?.userData.setViewport(ph, this.camera.fov);
@@ -562,7 +562,6 @@ export class Race {
     const shown = shownPaintColor(this.factory.paint, paint.color, paint.finish);
     this.cockpit.setPaint(shown);
     this.player.color = shown;
-    this.setWindowsNow(0);
     this.playerSmoke = fx?.smoke ? new THREE.Color(fx.smoke.color) : SMOKE;
     this.player.visual.setNitroFx(fx?.nitro ?? null);
     if (this.shadowState !== this.renderer.shadowMap.enabled) {
@@ -575,7 +574,13 @@ export class Race {
     this.gearbox.reset();
     this.chase.resetFreeLook();
     this.chase.snap(this.player.vehicle);
+    // A steady 30 FPS on a low-end GPU on Graphics: Auto, 60 elsewhere; full render scale.
+    this.governor.reset({ target: this.lowEnd && autoQuality ? 30 : 60, scale: 1 });
+    this.paceTarget = this.governor.target;
+    this.applyRenderScale();
+    const w0 = performance.now();
     this.warmUp();
+    this.warmUpMs = Math.round(performance.now() - w0);
     input.setEnabled(false);
     this.chase.intro(this.player.vehicle, 3.2);
     this.engine?.stop();
@@ -635,22 +640,7 @@ export class Race {
     this.culling.update(this.camera);
     this.bloom.resize();
     this.bloom.render(scene, this.camera);
-    // The cockpit's live mirror target, allocated and drawn once (mid and high GPUs).
-    this.cockpit.renderMirror(r, scene, true);
-    // The player's wing mirrors in their other material too (live in the driver view, their
-    // own glass outside it), so switching views compiles nothing.
-    const live = this.cockpit.bodyMirrorMaterial;
     const visual = this.player?.visual;
-    if (live && visual?.mirrorGlass?.length) {
-      visual.setMirror(this.cockpitShown ? null : live);
-      // Compiled for the screen and drawn once into a target (the bloom chain's format).
-      r.compile(scene, this.camera);
-      const prev = r.getRenderTarget();
-      r.setRenderTarget(this.warmTarget);
-      r.render(scene, this.camera);
-      r.setRenderTarget(prev);
-      visual.setMirror(this.cockpitShown ? live : null);
-    }
     // The body twins for the driver view (raceCars.js cockpitTwins), the same way.
     if (visual?.twins?.length) {
       const own = Boolean(this.cockpitShown && this.cockpitFx);
@@ -668,6 +658,7 @@ export class Race {
     if (this.running) return;
     this.running = true;
     this.last = performance.now();
+    this.governor.lastRun = null;
     this.fpsAcc = 0;
     this.fpsFrames = 0;
     this.renderer.setAnimationLoop(this.frame);
@@ -695,6 +686,7 @@ export class Race {
     this.rainSound?.set(this.weather.rain);
     raceMusic.setPaused(false);
     this.last = performance.now();
+    this.governor.lastRun = null;
     this.input.setEnabled(this.phase === 'racing');
   }
 
@@ -752,18 +744,34 @@ export class Race {
   }
 
   frame(nowMs) {
+    // Frame pacing (v76): only once a whole frame interval of the target rate has passed.
+    if (!this.governor.shouldRun(nowMs)) return;
     // rAF stamps a frame with the time it began, which can be earlier than a long task that
     // ran just before it (the warm-up): never let that run time backwards.
     const dt = Math.max(0, Math.min(MAX_FRAME, (nowMs - this.last) / 1000));
     this.last = nowMs;
     this.trackPerformance(dt);
     if (this.phase !== 'paused') this.update(dt);
+    // Dynamic resolution: late frames lower the render scale a little (only while racing).
+    if (this.phase === 'racing' && this.governor.sample(dt * 1000)) this.applyRenderScale();
     this.render();
   }
 
-  // One frame on screen: the cockpit's live mirror when it is due, then the scene through bloom.
+  // The governor's render scale to the scene target, and the point sprites' pixel scale with it.
+  applyRenderScale() {
+    this.bloom.setScale(this.governor.scale);
+    this.resize();
+  }
+
+  // One frame on screen: the scene through bloom (v76: no mirror pass).
   render() {
-    if (this.cockpitShown) this.cockpit.renderMirror(this.renderer, this.scene);
+    // Driver view of a car with its own cabin: the body cut away inside the greenhouse
+    // (raceCars.js cabinClip), in this frame's camera space.
+    if (!(this.cockpitShown && this.cockpitFx && this.cockpit?.clipMatrix)) clearCabinClip();
+    else {
+      this.camera.updateMatrixWorld();
+      if (!this.cockpit.clipMatrix(this.camera, PLAYER_CABIN.value)) clearCabinClip();
+    }
     this.bloom.render(this.scene, this.camera);
   }
 
@@ -777,7 +785,9 @@ export class Race {
     this.fpsAcc = 0;
     this.fpsFrames = 0;
     this.onFps?.(fps);
-    if (this.autoQuality && this.phase === 'racing') this.tuner.sample(fps);
+    // Judged against the rate the race started at (a low-end 30 FPS race is not "slow"; a 60
+    // that had to drop to 30 is).
+    if (this.autoQuality && this.phase === 'racing') this.tuner.sample(fps, this.paceTarget);
   }
 
   update(dt) {
@@ -839,6 +849,14 @@ export class Race {
 
     const chaseOpts = (this.chaseOpts ??= { boostTier: 0 });
     chaseOpts.boostTier = player.tier;
+    // Driver view of a car with its own cabin (v76): the eye and the cabin ride on the car
+    // body's own world matrix (suspension, lean and squat included), the same one the bonnet,
+    // the wings and the pillars seen through the glass are drawn with.
+    if (this.cockpitFx && this.chase.view === 'cockpit') {
+      const body = this.player.visual.frame;
+      body.updateWorldMatrix(true, false);
+      this.chase.frame = body.matrixWorld;
+    } else this.chase.frame = null;
     this.chase.update(dt, player, chaseOpts);
     this.updateCockpit(dt, playerInput);
     this.culling.update(this.camera);
@@ -846,7 +864,6 @@ export class Race {
     // In the car's own cabin the nitro streaks stay off (extras.apex.cockpitFx.speedLines).
     const lines = this.cockpitShown && this.cockpitFx && !this.cockpitFx.speedLines ? 0 : lineLevel;
     this.speedLines.update(dt, simulate ? lines : 0, Math.max(20, player.speed), player.tier);
-    this.updateWindows(dt);
 
     this.processEvents();
     this.updateEngine(playerInput, dt);
@@ -888,32 +905,43 @@ export class Race {
     for (const r of this.racers) {
       const v = r.vehicle;
       if (!v) continue;
-      const p = (v.prevPose ??= { x: 0, y: 0, z: 0, heading: 0, pitch: 0 });
+      const p = (v.prevPose ??= { x: 0, y: 0, z: 0, heading: 0, pitch: 0, forward: 0, vx: 0, vz: 0, yawRate: 0 });
       p.x = v.pos.x;
       p.y = v.pos.y;
       p.z = v.pos.z;
       p.heading = v.heading;
       p.pitch = v.pitch;
+      p.forward = v.forward;
+      p.vx = v.vel.x;
+      p.vz = v.vel.y;
+      p.yawRate = v.yawRate;
     }
   }
 
   // While the simulation is ahead of the clock, moves every car back to where it was at this
   // instant (between its last two steps) for the visuals, cameras and effects of this frame;
   // unblendCars() puts the simulated pose back.
+  // v76: k < 0 (the simulation a little behind the clock) draws them that much further along
+  // their last step, and the speeds the visuals and cameras read (forward speed, velocity, yaw
+  // rate) blend too, so nothing measured from them changes in steps.
   blendCars() {
     this.blended = false;
     const k = this.physicsClock.blend;
-    if (k <= 1e-4) return;
+    if (Math.abs(k) <= 1e-4) return;
     for (const r of this.racers) {
       const v = r.vehicle;
       const p = v?.prevPose;
       if (!p) continue;
-      const c = (v.simPose ??= { x: 0, y: 0, z: 0, heading: 0, pitch: 0 });
+      const c = (v.simPose ??= { x: 0, y: 0, z: 0, heading: 0, pitch: 0, forward: 0, vx: 0, vz: 0, yawRate: 0 });
       c.x = v.pos.x;
       c.y = v.pos.y;
       c.z = v.pos.z;
       c.heading = v.heading;
       c.pitch = v.pitch;
+      c.forward = v.forward;
+      c.vx = v.vel.x;
+      c.vz = v.vel.y;
+      c.yawRate = v.yawRate;
       v.pos.x -= (c.x - p.x) * k;
       v.pos.y -= (c.y - p.y) * k;
       v.pos.z -= (c.z - p.z) * k;
@@ -921,6 +949,10 @@ export class Race {
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       v.heading -= dh * k;
       v.pitch -= (c.pitch - p.pitch) * k;
+      v.forward -= (c.forward - p.forward) * k;
+      v.vel.x -= (c.vx - p.vx) * k;
+      v.vel.y -= (c.vz - p.vz) * k;
+      v.yawRate -= (c.yawRate - p.yawRate) * k;
     }
     this.blended = true;
   }
@@ -935,6 +967,9 @@ export class Race {
       v.pos.set(c.x, c.y, c.z);
       v.heading = c.heading;
       v.pitch = c.pitch;
+      v.forward = c.forward;
+      v.vel.set(c.vx, c.vz);
+      v.yawRate = c.yawRate;
     }
   }
 
@@ -1419,12 +1454,11 @@ export class Race {
     if (shown !== this.cockpitShown) {
       this.cockpitShown = shown;
       this.cockpit.setVisible(shown);
-      // The car's own cabin sits inside the car: only its interior, driver, glass, windows and
+      // The car's own cabin sits inside the car: only its interior, driver, glass and
       // steering wheel hide. The shared cabin hides the whole car round it.
       const own = Boolean(this.cockpitFx);
       this.player.visual.root.visible = own || !shown;
       this.player.visual.setCabinShown(!shown);
-      this.player.visual.setMirror(shown ? this.cockpit.bodyMirrorMaterial : null);
       this.player.visual.setCockpitLook(shown && own);
       PLAYER_FRONT.value = shown && own ? 1 : 0;
       for (const m of this.factory.sharedMeshes) m.visible = own || !shown;
