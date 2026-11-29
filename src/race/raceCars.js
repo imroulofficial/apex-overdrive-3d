@@ -383,8 +383,12 @@ export function frontDraw(material, uniform = PLAYER_FRONT) {
 // materials the player body is drawn with in the driver view get it (its own program variant).
 const CLIP_NONE = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(9, 9, 9);
 export const PLAYER_CABIN = { value: CLIP_NONE.clone() };
+// v77: the body's own wing mirrors are cut away too (two more boxes); the cabin kit draws clean
+// ones in their place (race/cabinKit.js).
+export const PLAYER_MIRRORS = { value: [CLIP_NONE.clone(), CLIP_NONE.clone()] };
 export function clearCabinClip() {
   PLAYER_CABIN.value.copy(CLIP_NONE);
+  for (const m of PLAYER_MIRRORS.value) m.copy(CLIP_NONE);
 }
 export function cabinClip(material) {
   if (!material || material.userData.cabinClip) return;
@@ -393,8 +397,9 @@ export function cabinClip(material) {
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
     shader.uniforms.uCabin = PLAYER_CABIN;
-    shader.vertexShader = `uniform mat4 uCabin;\nvarying vec3 vCabin;\n${shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vCabin = (uCabin * vec4(mvPosition.xyz, 1.0)).xyz;')}`;
-    shader.fragmentShader = `varying vec3 vCabin;\n${shader.fragmentShader.replace('void main() {', 'void main() {\n  if (all(lessThan(abs(vCabin), vec3(1.0)))) discard;')}`;
+    shader.uniforms.uMirrorCut = PLAYER_MIRRORS;
+    shader.vertexShader = `uniform mat4 uCabin;\nuniform mat4 uMirrorCut[2];\nvarying vec3 vCabin;\nvarying vec3 vMirrorL;\nvarying vec3 vMirrorR;\n${shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vCabin = (uCabin * vec4(mvPosition.xyz, 1.0)).xyz;\n  vMirrorL = (uMirrorCut[0] * vec4(mvPosition.xyz, 1.0)).xyz;\n  vMirrorR = (uMirrorCut[1] * vec4(mvPosition.xyz, 1.0)).xyz;')}`;
+    shader.fragmentShader = `varying vec3 vCabin;\nvarying vec3 vMirrorL;\nvarying vec3 vMirrorR;\n${shader.fragmentShader.replace('void main() {', 'void main() {\n  if (all(lessThan(abs(vCabin), vec3(1.0))) || all(lessThan(abs(vMirrorL), vec3(1.0))) || all(lessThan(abs(vMirrorR), vec3(1.0)))) discard;')}`;
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}|cabin`;

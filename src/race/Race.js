@@ -9,7 +9,7 @@ import { SmashProps } from './props.js';
 import { Vehicle, statsToParams, NITRO } from './vehicle.js';
 import { DriftChain } from './driftChain.js';
 import { AIDriver } from './ai.js';
-import { CarFactory, ContactShadows, FLAME, LIGHTS, PLAYER_CABIN, PLAYER_FRONT, clearCabinClip } from './raceCars.js';
+import { CarFactory, ContactShadows, FLAME, LIGHTS, PLAYER_CABIN, PLAYER_FRONT, PLAYER_MIRRORS, clearCabinClip } from './raceCars.js';
 import { carById } from '../data/cars.js';
 import { loadCar, loadCarCockpit } from '../assets/modelLoader.js';
 import { shownPaintColor } from '../garage/carPaint.js';
@@ -386,7 +386,7 @@ export class Race {
       const meta = own.meta ?? t.meta ?? {};
       this.cockpit = new CarCockpit({ source: own.scene, meta, modelMatrix: t.modelMatrix, tier: this.cockpitTier });
       const eye = this.cockpit.eye ? new THREE.Vector3().fromArray(this.cockpit.eye).applyMatrix4(t.modelMatrix) : null;
-      this.chase.setOwnEye(eye);
+      this.chase.setOwnEye(eye, this.cockpit.view);
       // In the car's own cabin: no nitro streaks across the glass, smoke and sparks fade out
       // near the eye (extras.apex.cockpitFx).
       this.cockpitFx = { speedLines: false, particleNearFade: 2.8, ...(meta.cockpitFx ?? {}) };
@@ -770,7 +770,7 @@ export class Race {
     if (!(this.cockpitShown && this.cockpitFx && this.cockpit?.clipMatrix)) clearCabinClip();
     else {
       this.camera.updateMatrixWorld();
-      if (!this.cockpit.clipMatrix(this.camera, PLAYER_CABIN.value)) clearCabinClip();
+      if (!this.cockpit.clipMatrix(this.camera, PLAYER_CABIN.value, PLAYER_MIRRORS.value)) clearCabinClip();
     }
     this.bloom.render(this.scene, this.camera);
   }
