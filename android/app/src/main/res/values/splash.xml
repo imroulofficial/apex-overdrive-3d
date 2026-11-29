@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The game's background colour (the bg colour in src/ui/style.css) and the splash logo's size,
-         shared by the system splash, the native hold layer and index.html (.splash-icon 148px). -->
-    <color name="splash_background">#000000</color>
-    <dimen name="splash_logo">148dp</dimen>
-</resources>
