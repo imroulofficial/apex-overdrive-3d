@@ -56,7 +56,7 @@ test('tyres are dusty dark grey (never pure black), rims get brake dust, trim is
   assert.ok(tyre.attributes.color.getX(0) > 0.03 && tyre.attributes.pbr.getX(0) >= 0.9);
   const trim = paintVertices(new THREE.BoxGeometry(1, 1, 1), { color: 0xffffff, roughness: 0.1 });
   dustWheelPart(trim, { name: 'Trim' });
-  assert.equal(trim.attributes.pbr.getX(0), 0.1);
+  assert.ok(Math.abs(trim.attributes.pbr.getX(0) - 0.1) < 1e-6);
   const rim = paintVertices(new THREE.BoxGeometry(1, 1, 1), { color: 0xffffff, roughness: 0.1 });
   dustWheelPart(rim, { name: 'Rim' });
   assert.ok(rim.attributes.color.getX(0) < 1 && rim.attributes.pbr.getX(0) >= 0.3);
