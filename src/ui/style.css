@@ -497,24 +497,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .splash {
   position: fixed;
   inset: 0;
-  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: radial-gradient(circle at 50% 40%, #1a0b10, var(--bg) 60%);
   z-index: 50;
   transition: opacity 0.8s ease;
 }
-/* versionCode 77: the logo is the same picture as the Android splash and the native hold layer
-   (android res/values/splash.xml: 148 dp, 22 % corners, centred on the background colour), so it
-   is there on the first frame with no fade. The glow, bar and studio name come in after it. */
-.splash::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, #1a0b10, var(--bg) 60%); }
-.splash::before, .splash-bar, .splash small { animation: splash-in 0.5s ease-out 0.15s backwards paused; }
-.splash.is-ready::before, .splash.is-ready .splash-bar, .splash.is-ready small { animation-play-state: running; }
-@keyframes splash-in { from { opacity: 0; } }
 .splash.is-done { opacity: 0; pointer-events: none; }
-.splash-icon { position: absolute; left: 50%; top: 50%; width: 148px; height: 148px; margin: -74px 0 0 -74px; border-radius: 22%; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); visibility: hidden; }
-.splash.is-ready .splash-icon { visibility: visible; }
-.splash-bar { position: absolute; left: 50%; top: calc(50% + 92px); width: 180px; margin-left: -90px; height: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; transform: skewX(-20deg); }
+.splash-icon { width: min(38vh, 180px); height: auto; border-radius: 22%; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); }
+.splash-bar { width: 180px; height: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; transform: skewX(-20deg); }
 .splash-bar i { display: block; height: 100%; width: 40%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: load 1s ease-in-out infinite alternate; }
 @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-.splash small { position: absolute; left: 0; right: 0; top: calc(50% + 108px); text-align: center; font-size: 10px; letter-spacing: 0.4em; color: var(--muted); }
+.splash small { font-size: 10px; letter-spacing: 0.4em; color: var(--muted); }
 
 /* ---------- Compact landscape phones (short height) ---------- */
 @media (max-height: 430px) {
@@ -617,16 +614,15 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rh-dot:not(.me) { top: -9px; width: 8px; height: 8px; margin: 0 0 0 -4px; border-radius: 2px; transform: rotate(45deg); }
 .rh-dot.me { z-index: 2; width: 14px; height: 14px; margin: -7px 0 0 -7px; box-shadow: 0 0 0 2px #fff, 0 0 12px var(--accent); }
 #rh-pause { flex-shrink: 0; }
-/* Camera view toggle: three pips show which of chase / close / cockpit is live. */
+/* Camera view toggle: three pips show which of chase / close / hood is live. */
 .rh-cam { position: relative; flex-shrink: 0; }
 .rh-cam svg { stroke-width: 2.4; }
 .rh-cam-pips { position: absolute; left: 50%; bottom: 5px; display: flex; gap: 3px; transform: translateX(-50%); }
 .rh-cam-pips b { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
 .rh-cam[data-view='chase'] .rh-cam-pips b:nth-child(1),
 .rh-cam[data-view='close'] .rh-cam-pips b:nth-child(2),
-.rh-cam[data-view='cockpit'] .rh-cam-pips b:nth-child(3) { background: var(--accent); }
+.rh-cam[data-view='hood'] .rh-cam-pips b:nth-child(3) { background: var(--accent); }
 #rh-pause svg { stroke-width: 3; }
-/* Door windows: driver view only, cars with windows (data-windows on the HUD). */
 
 /* ---- Bottom: steering, speedometer, actions ---- */
 .rh-bottom { align-items: flex-end; justify-content: space-between; }

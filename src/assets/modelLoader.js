@@ -13,9 +13,8 @@ import { applyFinish, createCarPaint, liveryPaint } from '../garage/carPaint.js'
 //     meta, factoryColor, modelMatrix, steeringWheel }
 //
 // Models from the Blender pipeline (versionCode 75) carry `extras.apex` on their root node
-// (`meta`): axles, per-axle wheel radius, the driver's eye, the steering wheel, door window
-// poses, the nodes to hide in the driver view and the factory paint. Their wheel nodes have
-// their origin on the axle, and each wheel's brake disc and caliper hang off an `upright_XX`
+// (`meta`): axles, per-axle wheel radius, the steering wheel, door window poses and the
+// factory paint. Their wheel nodes have their origin on the axle, and each wheel's brake disc and caliper hang off an `upright_XX`
 // node that steers with the wheel but never spins (`still`).
 //
 // A model brings its own wheels, aero and lights. Its 'stock' rim is the model's own wheel and
@@ -108,19 +107,6 @@ export async function loadCar(def, { paintColor, finish, lod = 'garage', rim } =
     }
   }
   throw new Error(`[models] no model could be loaded for ${def.id}`);
-}
-
-// The car's own driver-view cabin (`model.cockpitUrl`): { scene, meta } or null when the car
-// has none (or it cannot be loaded), and the race then uses the shared cabin. The low tier
-// loads the light file (`model.cockpitLowUrl`) and the mid tier its 8 MB copy (`model.cockpitMidUrl`,
-// both made by tools/cars/lowLods.mjs); each falls back to the full one.
-export async function loadCarCockpit(def, { tier } = {}) {
-  const urls = [tier === 'low' && def.model?.cockpitLowUrl, tier === 'mid' && def.model?.cockpitMidUrl, def.model?.cockpitUrl].filter(Boolean);
-  for (const url of urls) {
-    const gltf = await fetchGltf(resolveUrl(url));
-    if (gltf) return { scene: gltf.scene, meta: readMeta(gltf.scene), url };
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------

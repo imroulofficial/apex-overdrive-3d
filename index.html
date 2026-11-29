@@ -296,7 +296,7 @@
           <div class="segmented" id="camera-options" role="radiogroup" aria-label="Camera view">
             <button data-camera="chase" role="radio">Chase</button>
             <button data-camera="close" role="radio">Close</button>
-            <button data-camera="cockpit" role="radio">Cockpit</button>
+            <button data-camera="hood" role="radio">Hood</button>
           </div>
         </div>
         <label class="setting">
@@ -433,32 +433,6 @@
       <div class="splash-bar"><i></i></div>
       <small>RED PEN STUDIO</small>
     </div>
-    <script>
-      // Opening (versionCode 77). Android shows this same logo, at the same size and place, from
-      // the moment the icon is tapped (the system splash, then a native layer over the WebView,
-      // MainActivity). The logo here shows on the first frame it can be drawn, with no fade; the
-      // glow, the loading bar and the studio name come in after it. Once the logo has really been
-      // drawn (two frames after it decoded), the native layer is told to let go.
-      (function () {
-        var s = document.getElementById('splash'), i = s.querySelector('img'), done = false;
-        var go = function () {
-          if (done) return;
-          done = true;
-          s.classList.add('is-ready');
-          requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-              var cap = window.Capacitor;
-              try { if (cap && cap.isNativePlatform && cap.isNativePlatform()) cap.nativePromise('LaunchSplash', 'ready').catch(function () {}); } catch (e) {}
-              window.__splashReadyAt = performance.now();
-            });
-          });
-        };
-        if (i.complete && i.naturalWidth) go();
-        else if (i.decode) i.decode().then(go, go);
-        else i.onload = i.onerror = go;
-        setTimeout(go, 1500);
-      })();
-    </script>
 
     <script type="module" src="/src/main.js"></script>
   </body>

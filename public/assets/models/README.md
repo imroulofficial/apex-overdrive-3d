@@ -1,15 +1,15 @@
 # Car models (.glb)
 
 Every car in the game is a real model from this folder; there is no procedural fallback, so a
-car whose files are missing fails to load. Each car ships three levels of detail and its own
-driver-view cabin, named after the permanent car id:
+car whose files are missing fails to load. Each car ships three levels of detail, named after
+the permanent car id (the per-car `_cockpit*.glb` driver-view cabins of versionCodes 75-77 were
+removed with the cockpit view in versionCode 78):
 
 | File | Used for | Budget |
 | --- | --- | --- |
 | `<id>.glb` | Garage showroom (turntable, close-ups) | 150k triangles, 10 MB, colour textures 2048 px |
 | `<id>_drive.glb` | The player's own car on track | 60k triangles, 3 MB, textures 1024 px |
 | `<id>_race.glb` | Rival cars (flat vertex colours, no textures) | 10k triangles with any rim, 0.5 MB |
-| `<id>_cockpit.glb` | The cockpit view (dash, seats, steering wheel with hands, dials, mirrors) | 60k triangles, 1.5 MB |
 
 ## versionCode 75: the Blender cars
 
@@ -18,17 +18,17 @@ Since v75 all eight cars are built in Blender by the studio's car pipeline (`too
 Kestrel Rally modelled on the original designs, and Lumen EV, Vipera R, Valkyrie GT-R and
 Ridgeback Trail remastered from the original `New Car.zip` sources. Their files carry the
 design data as `extras.apex` (a JSON string) on the root node, which the game reads
-(`src/assets/modelLoader.js`, `src/race/carCockpit.js`):
+(`src/assets/modelLoader.js`, `src/race/raceCars.js`):
 
 - `axles`, `wheelbase`, `wheelRadius.front` / `.rear` (rolling radius per axle), `halfTrack`;
   each `wheel_XX` node's origin is on its axle, and `upright_XX` (disc, caliper, upright)
   steers with the wheel without spinning;
-- `eye` (the driver's eye, car frame: x forward, y up, z right), `steeringWheel`, `gauges`
-  (dial faces in the `Gauges` atlas: label, scale, sweep), `mirrorGlass` (every `MirrorGlass`
-  surface shows the live rear view);
-- `windows` (`window_L` / `window_R` closed and open poses, or `false` for a car without door
-  windows), `hideInCockpit` (body nodes the cockpit view hides: interior, driver, glass, door
-  windows, steering wheel), `cockpitFx` (no speed lines, particles fade near the eye);
+- `steeringWheel` (turns with the steering, seen through the glass), `mirrorGlass` (every
+  `MirrorGlass` surface is dark tinted glass);
+- `windows` (`window_L` / `window_R` poses, or `false` for a car without door windows; always
+  closed), `hideInCockpit` (the player car's cabin nodes, baked apart from the body: interior,
+  driver, glass, door windows, steering wheel); `eye`, `gauges` and `cockpitFx` are left over
+  from the removed cockpit view and unused;
 - `factoryPaint` (linear RGB): the colour the Factory Livery shows on that car.
 
 Lamp lenses are `headlight_lens` / `taillight_lens` nodes (the Tempesta's rain light is part

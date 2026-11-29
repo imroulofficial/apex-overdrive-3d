@@ -1,6 +1,6 @@
 // Motion trace (v76): one race driven frame by frame with a phone-like frame clock, recording on
-// every frame where the player's car is drawn, where the camera is, and where the car (and in
-// the driver view the cabin, the bonnet and the steering wheel) sits in the camera's own frame,
+// every frame where the player's car is drawn, where the camera is, and where the car sits in
+// the camera's own frame,
 // which is what the eye sees. A smooth picture needs all of these to move smoothly in time:
 //
 //   jitter  how far each frame's position is off the straight line between the frames before
@@ -9,7 +9,7 @@
 //           up as a spike.
 //
 //   npm run build && node tools/perf/trace.mjs [--root dir] [--stage ec-01] [--seconds 30]
-//     [--view chase|cockpit] [--clock 60|30|mixed] [--car id] [--lowend] [--out file.json]
+//     [--view chase|close|hood] [--clock 60|30|mixed] [--car id] [--lowend] [--out file.json]
 //
 // Clocks: '60' is a 60 Hz screen (16.7 ms frames with +-1.5 ms timestamp jitter and a dropped
 // frame now and then), '30' a low-end phone at 30 FPS (33.3 ms +-2 ms, an occasional 50 ms
@@ -97,20 +97,9 @@ const result = await page.evaluate(async ({ stage, seconds, view, clock, car }) 
     const vis = r.player.visual.root;
     vis.updateMatrixWorld(true);
     const f = { t, dt, speed: r.player.vehicle.speed, fx: r.chase.shake > 0.001 || r.player.vehicle.tier === 2 ? 1 : 0, car: vis.getWorldPosition(v3()).toArray(), cam: cam.position.toArray(), carInCam: rel(vis) };
-    if (r.cockpitShown) {
-      r.cockpit.group.updateMatrixWorld(true);
-      f.cabinInCam = rel(r.cockpit.group);
-      if (r.cockpit.wheel) f.wheelInCam = rel(r.cockpit.wheel);
-      // A point on the bonnet (the car body seen through the windscreen): 1.5 m ahead of the
-      // eye, at the body's own transform.
-      const body = r.player.visual.body ?? vis;
-      const p = body.localToWorld(new THREE.Vector3(1.5, 0.9, 0));
-      f.bonnetInCam = p.applyMatrix4(cam.matrixWorldInverse).toArray();
-      f.bonnetInCabin = r.cockpit.group.worldToLocal(body.localToWorld(new THREE.Vector3(1.5, 0.9, 0))).toArray();
-    }
     frames.push(f);
   }
-  return { stage: app.stage.stageId, view: app.state.settings.cameraView, cockpitShown: r.cockpitShown, frames };
+  return { stage: app.stage.stageId, view: app.state.settings.cameraView, frames };
 }, { stage: STAGE, seconds: SECONDS, view: VIEW, clock: CLOCK, car: CAR });
 
 // Jitter of a series of 3D points against their own frame times (cm).
@@ -153,12 +142,6 @@ const summary = {
   // The same without the frames the camera shakes on purpose (an impact, nitro tier 2).
   carInCameraNoShake: jitter(F, 'carInCam', (f) => f.fx),
   shakeFrames: F.filter((f) => f.fx).length,
-  ...(F.some((f) => f.cabinInCam) && {
-    cabinInCamera: jitter(F, 'cabinInCam'),
-    wheelInCamera: jitter(F, 'wheelInCam'),
-    bonnetInCamera: jitter(F, 'bonnetInCam'),
-    bonnetInCabinSpreadCm: spread(F, 'bonnetInCabin'),
-  }),
 };
 console.log(JSON.stringify(summary));
 if (OUT) await writeFile(OUT, JSON.stringify({ summary, frames: F }, null, 0));

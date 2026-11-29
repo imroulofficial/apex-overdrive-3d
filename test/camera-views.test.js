@@ -1,9 +1,8 @@
 // Race camera (versionCodes 71-72): free look never touches the car, the camera eases back
 // behind the car within 2 s, touches that start on a control never turn the camera, the chosen
 // view persists and nothing but the camera button changes it, the follow never jumps, walls
-// pull it in smoothly. v72: three views (Chase, Close, Cockpit), saved hood / driver views
-// become cockpit, no free look in the cockpit, and the shared cockpit's wheel, hands, needles,
-// gear and shift lights follow the real values (test/cockpit.test.js has the rest).
+// pull it in smoothly. v78: the three views of versionCode 68 again (Chase, Close, Hood), saved
+// cockpit / driver views become hood, no free look in the hood view.
 import './dom-stub.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,7 +104,7 @@ test('free look never changes the car input, even with fingers on steering and n
   assert.ok(a.camera.free.yaw !== 0 || a.camera.free.fromYaw !== 0, 'the drag did turn the camera');
 });
 
-test('free look rotates only the camera round the car in Chase and Close; a drag in the cockpit does nothing', () => {
+test('free look rotates only the camera round the car in Chase and Close; a drag in the hood view does nothing', () => {
   const { surface, camera } = rig();
   surface.fire('pointerdown', { pointerId: 4, clientX: 300, clientY: 100 });
   surface.fire('pointermove', { pointerId: 4, clientX: 360, clientY: 130 });
@@ -121,17 +120,17 @@ test('free look rotates only the camera round the car in Chase and Close; a drag
     assert.ok(camera.free.yaw > 0, `${view}: free look still works`);
     surface.fire('pointerup', { pointerId: 6 });
   }
-  camera.setView('cockpit');
+  camera.setView('hood');
   surface.fire('pointerdown', { pointerId: 5, clientX: 300, clientY: 100 });
   surface.fire('pointermove', { pointerId: 5, clientX: 5000, clientY: 900 });
-  assert.equal(camera.free.yaw, 0, 'no head turn in the cockpit');
+  assert.equal(camera.free.yaw, 0, 'no free look in the hood view');
   assert.equal(camera.free.pitch, 0);
   assert.equal(camera.freeLooking, false);
   surface.fire('pointerup', { pointerId: 5 });
-  assert.equal(camera.view, 'cockpit');
+  assert.equal(camera.view, 'hood');
 });
 
-test('dragging in the cockpit changes nothing: camera pose, car and input are untouched', () => {
+test('dragging in the hood view changes nothing: camera pose, car and input are untouched', () => {
   const track = new Track(EMERALD_COAST);
   const poses = [];
   const inputs = [];
@@ -140,7 +139,7 @@ test('dragging in the cockpit changes nothing: camera pose, car and input are un
     const { surface, camera, input, pad, gas } = rig();
     const car = carAt(track);
     camera.setTrack(track);
-    camera.setView('cockpit', car);
+    camera.setView('hood', car);
     gas.fire('pointerdown', { pointerId: 1, clientX: 50, clientY: 50 });
     pad.fire('pointerdown', { pointerId: 2, clientX: 150, clientY: 100 });
     let t = 0;
@@ -166,7 +165,7 @@ test('dragging in the cockpit changes nothing: camera pose, car and input are un
 test('Race only allows free look in Chase and Close', async () => {
   const src = await readFile(new URL('../src/race/Race.js', import.meta.url), 'utf8');
   const allowed = src.slice(src.indexOf('  get freeLookAllowed() {'), src.indexOf('  freeLookDrag(dx, dy) {'));
-  assert.match(allowed, /this\.chase\.view !== 'cockpit'/);
+  assert.match(allowed, /this\.chase\.view !== 'hood'/);
 });
 
 test('touches that start on a control never rotate the camera', () => {
@@ -231,11 +230,11 @@ test('the camera eases back behind the car within 2 s of the finger lifting', ()
 });
 
 test('the chosen view persists in the save and never changes by itself', async () => {
-  assert.deepEqual(CAMERA_VIEWS, ['chase', 'close', 'cockpit']);
-  assert.equal(CAMERA_LABELS.cockpit, 'Cockpit view');
+  assert.deepEqual(CAMERA_VIEWS, ['chase', 'close', 'hood']);
+  assert.equal(CAMERA_LABELS.hood, 'Hood view');
   const s = defaults();
-  s.settings.cameraView = 'cockpit';
-  assert.equal(normalize(JSON.parse(JSON.stringify(s))).settings.cameraView, 'cockpit', 'remembered across launches');
+  s.settings.cameraView = 'hood';
+  assert.equal(normalize(JSON.parse(JSON.stringify(s))).settings.cameraView, 'hood', 'remembered across launches');
 
   // Every situation a race throws at the camera: intro fly-in, launch, top speed, drifting,
   // reversing, a jump, a crash shake, a recovery teleport, free look. The view stays put.
@@ -350,4 +349,52 @@ test('a wall between the camera and the car pulls the camera in smoothly, never 
   assert.ok(r1 < 0.98, 'eases out rather than popping back');
   for (let i = 0; i < 240; i++) camera.update(DT, car);
   assert.ok(camera.reach > 0.97, 'back out to full distance');
+});
+
+test('v78 save migration: a saved cockpit or driver view becomes hood, nothing else changes', () => {
+  for (const old of ['cockpit', 'driver']) {
+    const s = defaults();
+    s.settings.cameraView = old;
+    s.coins = 4321;
+    s.settings.controls = 'wheel';
+    const after = normalize(JSON.parse(JSON.stringify(s)));
+    assert.equal(after.settings.cameraView, 'hood', old);
+    const hood = JSON.parse(JSON.stringify(s));
+    hood.settings.cameraView = 'hood';
+    assert.deepEqual(after, normalize(hood), `${old}: the rest of the save is untouched`);
+    assert.equal(after.coins, 4321);
+    assert.equal(after.settings.controls, 'wheel');
+  }
+  for (const v of ['chase', 'close', 'hood']) {
+    const s = defaults();
+    s.settings.cameraView = v;
+    assert.equal(normalize(s).settings.cameraView, v);
+  }
+  const s = defaults();
+  s.settings.cameraView = 'orbit';
+  assert.equal(normalize(s).settings.cameraView, 'chase', 'an unknown view falls back to chase, as in v68');
+});
+
+test('the hood view sits on the bonnet like v68: above it, behind the nose, looking down the road', () => {
+  const track = new Track(EMERALD_COAST);
+  const camera = new ChaseCamera(new THREE.PerspectiveCamera(64, 2, 0.3, 3000));
+  camera.setTrack(track);
+  camera.setCarSize(2.3, 1.2, 0.85);
+  const car = carAt(track);
+  camera.setView('hood', car);
+  camera.snap(car);
+  const p = camera.camera.position;
+  const fx = Math.cos(car.heading);
+  const fz = -Math.sin(car.heading);
+  const along = (p.x - car.pos.x) * fx + (p.z - car.pos.z) * fz;
+  assert.ok(Math.abs(along - (2.3 - 1.4)) < 0.05, `1.4 m behind the nose (${along.toFixed(2)})`);
+  assert.ok(Math.abs(p.y - car.pos.y - (0.85 + 0.3)) < 0.05 + Math.abs(Math.sin(car.pitch)) * 1.5, '0.3 m above the bonnet');
+  // No bonnet found: on the bumper, just past the nose.
+  camera.setCarSize(2.3, 1.2, null);
+  camera.snap(car);
+  const a2 = (p.x - car.pos.x) * fx + (p.z - car.pos.z) * fz;
+  assert.ok(a2 > 2.3, 'bumper view ahead of the nose');
+  for (let i = 0; i < 60; i++) camera.update(DT, car, { boostTier: 0 });
+  assert.equal(camera.camera.up.y, 1, 'no roll: the horizon stays level');
+  assert.ok(camera.fov > 64, 'a wider base FOV for the sense of speed');
 });

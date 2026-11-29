@@ -9,14 +9,14 @@
 //   - the frame's own JS time (Race.update) and render time.
 //
 //   npm run build && node tools/perf/hitch.mjs [--stage ec-01] [--seconds 60] [--quality high]
-//     [--out file.json] [--realtime] [--lowend] [--view chase|close|cockpit]
+//     [--out file.json] [--realtime] [--lowend] [--view chase|close|hood]
 //
 // --lowend reports a PowerVR GPU to the game (render/gpuTier.js) and leaves Graphics on Auto,
-// so the race runs the low-end path (Low quality, no bloom, the simple cockpit). --view picks
+// so the race runs the low-end path (Low quality, no bloom, the lite cars). --view picks
 // the race camera view (settings.cameraView) before the race starts.
 //
 // --car id races that car; --manual-high (with --lowend) is a low-end GPU where the player chose
-// Graphics: High by hand (v75: the full cabin and the live mirror there).
+// Graphics: High by hand (the full cars there).
 //
 // --realtime drives the race with the browser's own requestAnimationFrame loop (wall-clock dt,
 // the auto-quality checks, the audio metronome) instead of fixed 1/60 s steps.
@@ -245,7 +245,7 @@ async function profile(id) {
       while (r.raceTime < seconds && !r.result && guard++ < seconds * fps + 600) {
         sample(() => {
           r.update(1 / fps);
-          // Race.render() draws the cockpit's live mirror too (v72); older builds draw bloom only.
+          // Race.render() (v72 and later); older builds draw bloom only.
           if (r.render) r.render();
           else r.bloom.render(r.scene, r.camera);
         });

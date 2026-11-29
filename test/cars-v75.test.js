@@ -1,23 +1,19 @@
 // versionCode 75: the eight Blender cars in the game. The model loader's wheel rig (pivots on
 // the axle, per-axle rolling radius, uprights that steer but never spin, the steering wheel),
 // the lamp patterns, factory colours, glass; the race bake (rival batching, the player's cabin
-// parts); each car's own cockpit (eye, hidden nodes, dark tinted mirror glass, moving wheel and
-// hands); v76: no window button (windows always closed) and no live mirror; the cockpit
-// effects; and that every save keeps what it owns.
+// parts, the moving steering wheel); v76: no window button (windows always closed) and no live
+// mirror; v78: no cockpit files; and that every save keeps what it owns.
 import './dom-stub.js';
 
 globalThis.self ??= globalThis; // GLTFLoader looks for self.URL
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import * as THREE from 'three';
 import { CARS } from '../src/data/cars.js';
 import { PAINTS, RIMS } from '../src/data/catalog.js';
-import { loadCar, loadCarCockpit, HEAD_PATTERN, TAIL_PATTERN, readMeta, factoryColorOf } from '../src/assets/modelLoader.js';
-import { CarFactory, DEFAULT_HIDE_IN_COCKPIT, PLAYER_FRONT, FRONT_DRAW } from '../src/race/raceCars.js';
-import { CarCockpit, dialKind, dialValue } from '../src/race/carCockpit.js';
-import { cockpitTier } from '../src/race/cockpitAsset.js';
-import { Particles } from '../src/race/effects.js';
+import { loadCar, HEAD_PATTERN, TAIL_PATTERN, readMeta, factoryColorOf } from '../src/assets/modelLoader.js';
+import { CarFactory, DEFAULT_HIDE_IN_COCKPIT } from '../src/race/raceCars.js';
 import { createCarPaint, shownPaintColor, applyFinish } from '../src/garage/carPaint.js';
 import { migrate, normalize, SAVE_VERSION } from '../src/core/saveSchema.js';
 
@@ -47,19 +43,15 @@ async function quiet(fn) {
 }
 
 const rigs = {};
-const cockpits = {};
-const lowCockpits = {};
 for (const car of CARS) {
   rigs[car.id] = {};
   for (const lod of ['garage', 'drive', 'race']) rigs[car.id][lod] = await quiet(() => loadCar(car, { paintColor: '#c8102e', finish: 'metallic', lod }));
-  cockpits[car.id] = await quiet(() => loadCarCockpit(car));
-  lowCockpits[car.id] = await quiet(() => loadCarCockpit(car, { tier: 'low' }));
 }
 const DRIVE = (id) => rigs[id].drive;
 const box = (o) => new THREE.Box3().setFromObject(o, true);
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b} (±${tol})`);
 
-test('every car loads all three LODs and its own cockpit, with the design data', () => {
+test('every car loads all three LODs with the design data, and no cockpit file (v78)', async () => {
   for (const car of CARS) {
     for (const lod of ['garage', 'drive', 'race']) {
       const rig = rigs[car.id][lod];
@@ -67,10 +59,13 @@ test('every car loads all three LODs and its own cockpit, with the design data',
       assert.equal(rig.meta?.id, car.id, `${car.id} ${lod} carries extras.apex`);
       assert.equal(rig.wheels.length, 4);
     }
-    assert.ok(cockpits[car.id], `${car.id} has a cockpit file`);
-    assert.equal(car.model.cockpitUrl, car.model.url.replace(/\.glb$/, '_cockpit.glb'));
-    assert.equal(cockpits[car.id].meta.id, car.id);
-    assert.equal(cockpits[car.id].meta.eye.length, 3);
+    assert.deepEqual(Object.keys(car.model).sort(), ['driveUrl', 'length', 'raceUrl', 'url'], car.id);
+  }
+  const files = await readdir(new URL('assets/models/', PUBLIC));
+  assert.deepEqual(files.filter((f) => /cockpit/i.test(f)), [], 'no cockpit files in the app');
+  for (const dir of ['assets/']) {
+    const all = await readdir(new URL(dir, PUBLIC));
+    assert.ok(!all.includes('cockpit'), 'no shared cockpit folder');
   }
 });
 
@@ -269,7 +264,7 @@ test('rival race LODs bake into the shared atlas with batched wheels; rivals hav
   }
 });
 
-test("the player's car: cabin parts apart for the driver view, the steering wheel moves, windows stay closed", () => {
+test("the player's car: cabin parts baked apart, the steering wheel moves, windows stay closed", () => {
   for (const car of CARS) {
     const rig = DRIVE(car.id);
     const f = new CarFactory(rig);
@@ -281,10 +276,6 @@ test("the player's car: cabin parts apart for the driver view, the steering whee
     const moving = present.filter((n) => n === 'steering_wheel');
     const expected = [...moving, ...(present.length > moving.length ? ['parts'] : [])];
     assert.deepEqual(v.cabin.children.map((g) => g.name.replace(/^cabin-/, '')).sort(), expected.sort(), car.id);
-    v.setCabinShown(false);
-    assert.equal(v.cabin.visible, false);
-    v.setCabinShown(true);
-    assert.equal(v.cabin.visible, true);
     // The steering wheel turns about its column with the steering input.
     if (rig.group.getObjectByName('steering_wheel')) {
       assert.ok(v.steerPart, `${car.id} steering wheel part`);
@@ -302,139 +293,6 @@ test('v76: no window button; the door windows are always closed and their glass 
   const [html, css, hud, main, race] = await Promise.all(['../index.html', '../src/ui/style.css', '../src/ui/raceHud.js', '../src/main.js', '../src/race/Race.js'].map(read));
   for (const src of [html, css, hud, main]) assert.doesNotMatch(src, /rh-win|setWindows|toggleWindows|onWindows/);
   assert.doesNotMatch(race, /setWindows|DoorWindows|toggleWindows|windowsAvailable/);
-  for (const car of CARS) {
-    const { scene, meta } = cockpits[car.id];
-    const rest = new Map();
-    scene.traverse((o) => rest.set(o.name, o.matrix.clone()));
-    const c = new CarCockpit({ source: scene, meta, modelMatrix: DRIVE(car.id).modelMatrix, tier: 'mid' });
-    assert.equal(c.setWindows, undefined);
-    // Window glass where the design had it: where it was modelled (closed) and see-through.
-    for (const name of Object.keys(meta.windows || {})) {
-      const node = c.group.getObjectByName(name);
-      if (!node) continue;
-      assert.ok(node.matrix.equals(rest.get(name)), `${car.id} ${name} closed`);
-      node.traverse((o) => {
-        if (o.isMesh && o.material.transparent) assert.ok(o.material.opacity < 1, `${car.id} ${name} clear`);
-      });
-    }
-    c.dispose();
-  }
-});
-
-test('own cockpit: eye from extras.apex.eye, hidden car nodes, steering wheel and hands turn, dials live', () => {
-  for (const car of CARS) {
-    const { scene, meta } = cockpits[car.id];
-    const rig = DRIVE(car.id);
-    const c = new CarCockpit({ source: scene, meta, modelMatrix: rig.modelMatrix, tier: 'mid' });
-    // Everything on the cockpit layer, drawn on top.
-    c.group.traverse((o) => assert.equal(o.layers.mask, 2, `${car.id} ${o.name} on layer 1`));
-    assert.ok(c.wheel, `${car.id} steering wheel`);
-    assert.ok(c.hands, `${car.id} hands`);
-    const fake = { heading: 0.3, pitch: 0 };
-    const chase = { carPoint: (_car, _x, _y, _z, out) => out.set(0, 0, 0) };
-    const q0 = c.wheel.quaternion.clone();
-    for (let i = 0; i < 60; i++) c.update(fake, chase, 1 / 60, 1, 120, 6000);
-    assert.ok(c.wheel.quaternion.angleTo(q0) > 0.5, `${car.id} wheel turns`);
-    assert.ok(c.hands.quaternion.angleTo(q0) > 0.2, `${car.id} hands turn`);
-    // Dials (extras.apex.gauges, faces in the Gauges material) follow speed and revs. The
-    // Tempesta has no dials: its readout is on the wheel.
-    let faces = false;
-    scene.traverse((o) => o.isMesh && o.material.name === 'Gauges' && (faces = true));
-    if (!faces) {
-      assert.equal(car.id, 'tm-tempesta');
-      c.dispose();
-      continue;
-    }
-    assert.ok(c.dials.length >= 2, `${car.id} gauges in the design`);
-    const n = c.gaugeUniforms.uNeedle.value;
-    c.dials.forEach((d, i) => assert.equal(n.getComponent(i), dialValue(d, 120, 6000)));
-    assert.ok(c.dials.some((d) => d.kind === 'speed') && c.dials.some((d) => d.kind === 'rpm'), car.id);
-    // The cabin's baked night light: a little by day, all of it at night (glow 1).
-    assert.ok(c.glowMaterials.length >= 1, `${car.id} cabin night light`);
-    c.update(fake, chase, 1, 0, 0, 0, undefined, 0);
-    for (const g of c.glowMaterials) assert.ok(Math.abs(g.m.emissiveIntensity - g.full * 0.3) < 0.02, `${car.id} day glow`);
-    for (let i = 0; i < 30; i++) c.update(fake, chase, 1, 0, 0, 0, undefined, 1);
-    for (const g of c.glowMaterials) assert.ok(Math.abs(g.m.emissiveIntensity - g.full) < 0.01, `${car.id} night glow`);
-    // Budget per car: draws and triangles of the cabin.
-    const s = c.stats();
-    assert.ok(s.draws <= 24 && s.triangles <= 45000, `${car.id} cockpit ${JSON.stringify(s)}`);
-    // The car hides the parts the cockpit draws itself.
-    const hide = rig.meta.hideInCockpit ?? DEFAULT_HIDE_IN_COCKPIT;
-    assert.ok(hide.includes('steering_wheel') && hide.includes('driver'));
-    c.dispose();
-  }
-  assert.equal(dialKind('km/h'), 'speed');
-  assert.equal(dialKind('RPM x1000'), 'rpm');
-  assert.equal(dialKind('kW'), 'rpm');
-  assert.equal(dialKind('oil'), 'aux');
-});
-
-test('race: own cockpit first, shared cabin only as the fallback; eye, cabin hiding and effects', async () => {
-  const race = await read('../src/race/Race.js');
-  const build = race.slice(race.indexOf('  async buildCockpit('), race.indexOf('\n  }\n', race.indexOf('  async buildCockpit(')));
-  assert.match(build, /if \(own\) \{[\s\S]*new CarCockpit\([\s\S]*\} else \{[\s\S]*new Cockpit\(/);
-  // v76: the file's eye moved to a real seat's distance from the wheel (CarCockpit.eye, cabinFrame.js driverEye).
-  assert.match(build, /this\.cockpit\.eye \? new THREE\.Vector3\(\)\.fromArray\(this\.cockpit\.eye\)\.applyMatrix4\(t\.modelMatrix\)/);
-  assert.match(build, /this\.chase\.setOwnEye\(eye, this\.cockpit\.view\)/);
-  assert.match(build, /this\.cockpitFx = \{ speedLines: false, particleNearFade: 2\.8, \.\.\.\(meta\.cockpitFx \?\? \{\}\) \}/);
-  // The car's own body stays round the cabin, minus the hidden parts.
-  assert.match(race, /setCabinShown\(!shown\)/);
-  // The player's car is on its own layer: the race camera sees it.
-  assert.match(race, /this\.camera\.layers\.enable\(2\)/);
-});
-
-test('v76 mirrors: dark tinted glass on every tier, no render target, no mirror pass; tier rule unchanged', async () => {
-  // The tier rule (the GPU detection itself is unchanged).
-  assert.equal(cockpitTier({ lowEnd: false, quality: 'high' }), 'high');
-  assert.equal(cockpitTier({ lowEnd: false, quality: 'medium' }), 'mid');
-  assert.equal(cockpitTier({ lowEnd: true, quality: 'high', manual: false }), 'low');
-  assert.equal(cockpitTier({ lowEnd: true, quality: 'medium', manual: true }), 'low');
-  assert.equal(cockpitTier({ lowEnd: true, quality: 'low', manual: true }), 'low');
-  assert.equal(cockpitTier({ lowEnd: true, quality: 'high', manual: true }), 'high');
-  for (const car of CARS) {
-    const { scene, meta } = cockpits[car.id];
-    for (const tier of ['low', 'mid', 'high']) {
-      const c = new CarCockpit({ source: scene, meta, modelMatrix: DRIVE(car.id).modelMatrix, tier });
-      assert.equal(c.liveMirror, false);
-      assert.equal(c.mirrorTarget, undefined);
-      assert.equal(c.renderMirror, undefined);
-      assert.equal(c.bodyMirrorMaterial, undefined);
-      let glass = 0;
-      scene.traverse((o) => o.isMesh && o.material.name === 'MirrorGlass' && glass++);
-      assert.equal(c.mirrorMeshes.length, glass, `${car.id}: every MirrorGlass surface`);
-      for (const m of c.mirrorMeshes) {
-        assert.ok(m.material.vertexColors && !m.material.map && !m.material.transparent, `${car.id} ${tier}: tinted glass`);
-        const col = m.geometry.attributes.color;
-        for (let i = 0; i < col.count; i++) assert.ok(Math.max(col.getX(i), col.getY(i), col.getZ(i)) < 0.06, `${car.id}: dark`);
-      }
-      // Clear glass stays see-through on every tier.
-      c.group.traverse((o) => {
-        if (o.isMesh && /ClearGlass/i.test(o.material.name)) assert.ok(o.material.transparent && o.material.opacity < 1, `${car.id} ${tier} glass`);
-      });
-      c.dispose();
-    }
-  }
-  const race = await read('../src/race/Race.js');
-  assert.doesNotMatch(race, /renderMirror|bodyMirrorMaterial|setMirror/);
-});
-
-test('cockpit effects: no speed lines in the cabin; smoke and sparks fade out near the eye', async () => {
-  const p = new Particles(new THREE.Scene(), { count: 8 });
-  assert.equal(p.material.uniforms.nearFade.value, 0, 'off outside the cockpit');
-  p.setNearFade(2.8);
-  assert.equal(p.material.uniforms.nearFade.value, 2.8);
-  // The fade is a uniform in the one program: switching views never compiles a shader.
-  assert.match(p.material.vertexShader, /smoothstep\(nearFade \* 0\.45, nearFade, -mv\.z\)/);
-  const race = await read('../src/race/Race.js');
-  assert.match(race, /const lines = this\.cockpitShown && this\.cockpitFx && !this\.cockpitFx\.speedLines \? 0 : lineLevel;/);
-  assert.match(race, /for \(const p of \[this\.smoke, this\.sparks\]\) p\.setNearFade\(fade\)/);
-  for (const car of CARS) {
-    const fx = cockpits[car.id].meta.cockpitFx;
-    if (fx) {
-      assert.equal(fx.speedLines, false, car.id);
-      assert.ok(fx.particleNearFade > 1, car.id);
-    }
-  }
 });
 
 test('old saves load unchanged: owned cars, paints, rims and the selected car', () => {
@@ -486,87 +344,6 @@ test("the player's own wing mirrors keep their own glass in the atlas (v76: no l
   f.dispose();
 });
 
-test("driver view: the player's car draws in front (no rival shows through it), switched without a recompile", async () => {
-  const rig = DRIVE('tm-tempesta'); // the open car: its bodywork is all round the driver
-  const f = new CarFactory(rig);
-  const v = f.build({ player: true });
-  f.frontDrawPlayer(v);
-  const mats = new Set();
-  for (const root of [v.root, ...f.sharedMeshes]) root.traverse((o) => o.isMesh && [].concat(o.material).forEach((m) => mats.add(m)));
-  assert.ok(mats.size > 3);
-  for (const m of mats) {
-    assert.equal(m.userData.frontDraw, true, m.name);
-    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '' };
-    m.onBeforeCompile(shader);
-    assert.equal(shader.uniforms.uFront, PLAYER_FRONT);
-    assert.ok(shader.vertexShader.includes(FRONT_DRAW));
-    assert.match(m.customProgramCacheKey(), /\|front(\||$)/);
-  }
-  // Rivals share the same program (one program per material kind) but their switch stays at 0, so they never draw in front.
-  const rf = new CarFactory(rigs['tm-tempesta'].race);
-  const rival = rf.build({ color: '#00ff00' });
-  rival.root.traverse((o) => o.isMesh && [].concat(o.material).forEach((m) => {
-    if (!m.userData.frontDraw) return;
-    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '' };
-    m.onBeforeCompile(shader);
-    assert.notEqual(shader.uniforms.uFront, PLAYER_FRONT, m.name);
-    assert.equal(shader.uniforms.uFront.value, 0, m.name);
-  }));
-  const race = await read('../src/race/Race.js');
-  assert.match(race, /PLAYER_FRONT\.value = shown && own \? 1 : 0;/);
-  assert.match(race, /this\.factory\.frontDrawPlayer\(player\);\s*PLAYER_FRONT\.value = 0;/);
-  for (const x of [v, rival]) x.dispose();
-  for (const x of [f, rf]) x.dispose();
-});
-
-// Pixel size of a WebP image (VP8, VP8L or VP8X header).
-function webpSize(b) {
-  const tag = String.fromCharCode(...b.subarray(12, 16));
-  if (tag === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
-  if (tag === 'VP8L') {
-    const v = b.readUInt32LE(21);
-    return [(v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1];
-  }
-  return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
-}
-async function glbImages(file) {
-  const b = await readFile(new URL(`assets/models/${file}`, PUBLIC));
-  const len = b.readUInt32LE(12);
-  const j = JSON.parse(b.subarray(20, 20 + len).toString());
-  const bin = b.subarray(20 + len + 8);
-  return (j.images ?? []).map((im) => {
-    const v = j.bufferViews[im.bufferView];
-    const [w, h] = webpSize(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength));
-    return { name: im.name, w, h };
-  });
-}
-
-test('low tier cockpit: a light file per car (<= 15k triangles, 512 px, <= 4 MB of textures, no normal maps)', async () => {
-  for (const car of CARS) {
-    const low = lowCockpits[car.id];
-    assert.ok(low?.url.endsWith('_cockpit_low.glb'), `${car.id} loads its light cabin on the low tier`);
-    assert.equal(car.model.cockpitLowUrl, car.model.url.replace(/\.glb$/, '_cockpit_low.glb'));
-    assert.equal(low.meta.id, car.id, 'same design data');
-    const c = new CarCockpit({ source: low.scene, meta: low.meta, modelMatrix: DRIVE(car.id).modelMatrix, tier: 'low' });
-    const s = c.stats();
-    assert.ok(s.triangles <= 15000, `${car.id} low cockpit ${JSON.stringify(s)}`);
-    let normalMaps = 0;
-    c.group.traverse((o) => o.isMesh && o.material.normalMap && normalMaps++);
-    assert.equal(normalMaps, 0, `${car.id}: no normal maps`);
-    // The same moving parts as the full cabin.
-    assert.equal(Boolean(c.wheel), Boolean(cockpits[car.id].scene.getObjectByName('steering_wheel')), car.id);
-    const images = await glbImages(car.model.cockpitLowUrl.replace(/^assets\/models\//, ''));
-    let bytes = 0;
-    for (const im of images) {
-      assert.ok(im.w <= 512 && im.h <= 512, `${car.id} ${im.name} ${im.w}x${im.h}`);
-      bytes += im.w * im.h * 4 * (4 / 3);
-    }
-    assert.ok(bytes <= 4 * 1048576, `${car.id} low cockpit textures ${(bytes / 1048576).toFixed(2)} MB`);
-    c.dispose();
-  }
-  // Other tiers keep the full cabin.
-  assert.ok((await quiet(() => loadCarCockpit(CARS[0], { tier: 'high' }))).url.endsWith('_cockpit.glb'));
-});
 
 test('lite cars (low tier): rivals one opaque draw, the player at 512 px with its cabin, rims and tyres in the atlas', () => {
   for (const car of CARS) {
@@ -670,33 +447,8 @@ test('medium/high player car: atlas and glass parts in one draw each, moving par
   atlas.onBeforeRender();
   const i = atlas.userData.partGroups.indexOf(front);
   assert.ok(Math.abs(parts[i].elements[0] - Math.cos(0.4)) < 1e-6, 'its matrix turns with the pivot');
-  // The driver view collapses the cabin's parts.
-  p.setCabinShown(false);
-  p.root.updateMatrixWorld(true);
-  atlas.onBeforeRender();
-  const c = atlas.userData.partGroups.findIndex((g) => g.name === 'cabin-parts');
-  assert.ok(c >= 0 && parts[c].elements.slice(0, 12).every((v) => Math.abs(v) < 1e-9), 'hidden cabin collapses');
   p.dispose();
   f.dispose();
-});
-
-test('medium tier cockpit: its own file per car (the full mesh, lit; <= 1024 px, under 8 MB on the GPU with the display and mirror)', async () => {
-  for (const car of CARS) {
-    const mid = await quiet(() => loadCarCockpit(car, { tier: 'mid' }));
-    assert.ok(mid?.url.endsWith('_cockpit_mid.glb'), `${car.id} loads its medium cabin`);
-    const imgs = await glbImages(mid.url.split('/').pop());
-    assert.ok(imgs.every((i) => i.w <= 1024 && i.h <= 1024), `${car.id}: 1024 px at most`);
-    // GPU bytes with mipmaps, plus the half-size cluster display (256 x 160) and the mirror target.
-    const mb = (imgs.reduce((n, i) => n + (i.w * i.h * 16) / 3, 0) + 256 * 160 * 4 * (4 / 3) + 256 * 96 * 8) / 1048576;
-    assert.ok(mb <= 8, `${car.id}: ${mb.toFixed(2)} MB`);
-    assert.ok(!imgs.some((i) => /_orm$/.test(i.name ?? '')), 'no ORM map (Lambert)');
-    let tris = 0;
-    mid.scene.traverse((o) => o.isMesh && (tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3));
-    const full = await quiet(() => loadCarCockpit(car, { tier: 'high' }));
-    let fullTris = 0;
-    full.scene.traverse((o) => o.isMesh && (fullTris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3));
-    assert.equal(tris, fullTris, 'the same mesh as the approved cabin');
-  }
 });
 
 test('car parts draw front faces only on every tier (no second raster of the bodywork)', () => {

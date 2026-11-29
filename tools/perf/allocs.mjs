@@ -3,7 +3,7 @@
 // tools/perf/hitch.mjs) under the DevTools sampling heap profiler; reports the allocation
 // sites (function, file:line) by bytes per frame, and the bytes per frame in all.
 //
-//   node tools/perf/allocs.mjs [--root dir] [--view chase|cockpit] [--lowend]
+//   node tools/perf/allocs.mjs [--root dir] [--view chase|close|hood] [--lowend]
 //     [--quality medium] [--seconds 15] [--fps 30] [--top 25] [--prod] [--out file.json]
 import { createServer, preview } from 'vite';
 import { writeFile } from 'node:fs/promises';

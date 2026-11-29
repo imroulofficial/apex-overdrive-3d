@@ -168,7 +168,6 @@ export function createRaceHud({ onPause, onResume, onRestart, onQuit, onGarage, 
     // The live camera view; `announce` flashes its name (on a toggle, not at race start).
     setCameraView(view, label, announce = false) {
       camBtn.dataset.view = view;
-      root.dataset.view = view;
       camBtn.setAttribute('aria-label', `Camera view: ${label}`);
       if (announce) this.callout(label.toUpperCase(), 'cam');
     },

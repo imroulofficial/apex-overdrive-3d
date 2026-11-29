@@ -51,7 +51,7 @@ const int = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max
 function normalizeSettings(st) {
   delete st.sandboxStore; // the pre-1.0 sandbox store toggle
   if (!CONTROL_SCHEMES.includes(st.controls)) st.controls = DEFAULT_CONTROLS;
-  if (Object.hasOwn(CAMERA_RENAMED, st.cameraView)) st.cameraView = CAMERA_RENAMED[st.cameraView]; // v72: hood / driver -> cockpit
+  if (Object.hasOwn(CAMERA_RENAMED, st.cameraView)) st.cameraView = CAMERA_RENAMED[st.cameraView]; // v78: cockpit / driver -> hood
   if (!CAMERA_VIEWS.includes(st.cameraView)) st.cameraView = DEFAULT_CAMERA;
   if (!BLOOM_LEVELS.includes(st.bloom)) st.bloom = DEFAULT_BLOOM;
   return st;
