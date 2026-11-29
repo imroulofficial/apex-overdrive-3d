@@ -60,7 +60,7 @@ export const CABIN_STYLES = {
   // Modern SUV: high seat, tall glass, wide pillars, big mirror.
   'rb-ridgeback': { wing: [0.57, 1.345, 1.025, 0.1, 0.1, 0.085],  above: 0.22, pitch: 9, headroom: 0.15, header: 0.38, pillar: 0.085, headliner: [0.18, 0.175, 0.17], pillarTrim: [0.18, 0.175, 0.17], frit: [0.06, 0.08, 0.1], mirror: [0.27, 0.075] },
   // Modern EV: large windscreen, glass roof feel (header far ahead, dark tinted top band).
-  'rp1-vanta': { wing: [0.58, 1.10, 1.04, 0.09, 0.065, 0.055],  above: 0.18, header: 0.42, pillar: 0.07, headliner: C.headlinerDark, pillarTrim: [0.05, 0.05, 0.055], frit: [0.06, 0.08, 0.12], tint: [0.58, 0.66, 0.68], mirror: [0.22, 0.06] },
+  'rp1-vanta': { wing: [0.58, 1.10, 1.04, 0.09, 0.065, 0.055],  above: 0.15, pitch: 9, header: 0.42, pillar: 0.07, headliner: C.headlinerDark, pillarTrim: [0.05, 0.05, 0.055], frit: [0.06, 0.08, 0.12], tint: [0.58, 0.66, 0.68], mirror: [0.22, 0.06] },
   // Mid-engine supercar: low seat, swept thin pillars, Alcantara, one wiper.
   'mz-monza': { wheel: 'flat', wing: [0.49, 0.945, 1.04, 0.12, 0.07, 0.11],  behind: 0.56, above: 0.15, headroom: 0.145, header: 0.42, pillar: 0.05, wipers: 1, headliner: C.alcantara, pillarTrim: C.alcantara, doorTop: C.carbon, frit: [0.05, 0.07, 0.08], mirror: [0.2, 0.055] },
   // Hypercar: lowest seat, canopy glass with a wide view, carbon, one wiper.
