@@ -115,15 +115,30 @@ export function pointInBox(x, z, bx, bz, bh, bhl, bhw, margin = 0) {
   return inside;
 }
 
-// Car contact: bounce, how much a hit off-centre spins a car (rad/s per N·m-ish unit of
-// impulse x lever), the most it can turn one, and the most overlap resolved per step.
-export const CONTACT = { restitution: 0.3, spin: 0.012, maxSpin: 0.9, maxPush: 0.8 };
+// Car contact by momentum (versionCode 80): each car has its real mass (data/carPhysics.js)
+// and the yaw inertia of its footprint, and the hit is an impulse at the contact point.
+//   restitution  how much of the closing speed comes back as bounce: car bodies crumple and
+//                 rub, they do not bounce like balls
+//   friction     sliding friction between the two bodies: a side-swipe scrubs speed off both
+//                and drags their noses together
+//   spin         how much of the physical yaw from an off-centre hit reaches the car (the rest
+//                is soaked up by the tyres, so a nudge turns it, not spins it round)
+//   maxSpin      the most one contact turns a car (rad/s)
+//   maxPush      the most overlap resolved per step (m), shared by inverse mass
+//   separate     the speed (m/s per metre of overlap, at most `maxSeparate`) two cars still
+//                inside each other drift apart at, so they never stick
+export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.35, maxSpin: 0.9, maxPush: 0.8, separate: 4, maxSeparate: 1.5 };
 const clampSpin = (w) => Math.max(-CONTACT.maxSpin, Math.min(CONTACT.maxSpin, w));
+const massOf = (v) => v.mass ?? 1500;
+const inertiaOf = (v) => v.inertia ?? (massOf(v) * (4 * v.size.halfLength ** 2 + 4 * v.size.halfWidth ** 2)) / 12;
 
-// Two cars (Vehicles) touching: pushed apart along the face they overlap least through, by
-// the overlap (at most maxPush a step), a bounce along that normal, and a turn from where the
-// hit lands on each body. Boxes of each car's real size (Vehicle.size); no randomness, so a
-// race replays the same and two cars can't end a step inside each other (C5).
+// Two cars (Vehicles) touching: pushed apart along the face they overlap least through (the
+// lighter car moves further), then an impulse at the contact point along that normal (bounce)
+// and across it (friction), each car's velocity changing by impulse / mass and its yaw by the
+// impulse's moment about its centre / inertia. A 2350 kg SUV leaning on a 740 kg open-wheeler
+// moves it three times as far as it moves itself. Boxes of each car's real size (Vehicle.size);
+// no randomness, so a race replays the same and two cars can't end a step inside each other
+// (C5).
 export function collideCars(a, b) {
   const dx0 = b.pos.x - a.pos.x;
   const dz0 = b.pos.z - a.pos.z;
@@ -131,24 +146,72 @@ export function collideCars(a, b) {
   if (dx0 * dx0 + dz0 * dz0 > reach * reach || Math.abs(a.pos.y - b.pos.y) > 1.8) return;
   const c = boxContact(a.pos.x, a.pos.z, a.heading, a.size.halfLength, a.size.halfWidth, b.pos.x, b.pos.z, b.heading, b.size.halfLength, b.size.halfWidth);
   if (!c) return;
-  const { nx, nz, px, pz } = c;
-  const half = Math.min(c.depth, CONTACT.maxPush) / 2;
-  a.pos.x -= nx * half;
-  a.pos.z -= nz * half;
-  b.pos.x += nx * half;
-  b.pos.z += nz * half;
-  const rel = (b.vel.x - a.vel.x) * nx + (b.vel.y - a.vel.y) * nz;
-  if (rel >= 0) return;
-  const j = (-(1 + CONTACT.restitution) * rel) / 2;
-  a.vel.x -= nx * j;
-  a.vel.y -= nz * j;
-  b.vel.x += nx * j;
-  b.vel.y += nz * j;
-  // Torque about each centre from the impulse at the contact point (y up: r.z F.x - r.x F.z).
-  const ta = (pz - a.pos.z) * -nx * j - (px - a.pos.x) * -nz * j;
-  const tb = (pz - b.pos.z) * nx * j - (px - b.pos.x) * nz * j;
-  a.yawRate += clampSpin(ta * CONTACT.spin);
-  b.yawRate += clampSpin(tb * CONTACT.spin);
-  a.emit('bump', -rel);
-  b.emit('bump', -rel);
+  const { nx, nz, px, pz, depth } = c;
+  const ma = massOf(a);
+  const mb = massOf(b);
+  const ia = 1 / ma;
+  const ib = 1 / mb;
+  const share = ia / (ia + ib); // A's part of the separation
+  const push = Math.min(depth, CONTACT.maxPush);
+  a.pos.x -= nx * push * share;
+  a.pos.z -= nz * push * share;
+  b.pos.x += nx * push * (1 - share);
+  b.pos.z += nz * push * (1 - share);
+  // Lever arms from each centre to the contact point; a point's velocity is v + w (rz, -rx)
+  // (yaw w about +y, heading convention of Vehicle).
+  const rax = px - a.pos.x;
+  const raz = pz - a.pos.z;
+  const rbx = px - b.pos.x;
+  const rbz = pz - b.pos.z;
+  const wa = a.yawRate;
+  const wb = b.yawRate;
+  const rvx = b.vel.x + wb * rbz - (a.vel.x + wa * raz);
+  const rvz = b.vel.y - wb * rbx - (a.vel.y - wa * rax);
+  const rel = rvx * nx + rvz * nz;
+  if (rel >= 0) {
+    // Still overlapping but not closing: ease them apart so they cannot stay stuck together.
+    if (depth > 0.05) {
+      const sep = Math.min(CONTACT.maxSeparate, depth * CONTACT.separate) - rel;
+      if (sep > 0) {
+        a.vel.x -= nx * sep * share;
+        a.vel.y -= nz * sep * share;
+        b.vel.x += nx * sep * (1 - share);
+        b.vel.y += nz * sep * (1 - share);
+      }
+    }
+    return;
+  }
+  const Ia = inertiaOf(a);
+  const Ib = inertiaOf(b);
+  // Moment arm of a unit impulse along direction (ux, uz): rz ux - rx uz.
+  const arm = (rx, rz, ux, uz) => rz * ux - rx * uz;
+  const an = arm(rax, raz, nx, nz);
+  const bn = arm(rbx, rbz, nx, nz);
+  const kn = ia + ib + (an * an) / Ia + (bn * bn) / Ib;
+  const j = (-(1 + CONTACT.restitution) * rel) / kn;
+  // Friction along the contact face, at most friction x the normal impulse.
+  const tx = -nz;
+  const tz = nx;
+  const relT = rvx * tx + rvz * tz;
+  const at = arm(rax, raz, tx, tz);
+  const bt = arm(rbx, rbz, tx, tz);
+  const kt = ia + ib + (at * at) / Ia + (bt * bt) / Ib;
+  const jt = Math.max(-CONTACT.friction * j, Math.min(CONTACT.friction * j, -relT / kt));
+  // Impulse on B is +J, on A -J (J = n j + t jt).
+  const Jx = nx * j + tx * jt;
+  const Jz = nz * j + tz * jt;
+  a.vel.x -= Jx * ia;
+  a.vel.y -= Jz * ia;
+  b.vel.x += Jx * ib;
+  b.vel.y += Jz * ib;
+  a.yawRate += clampSpin((arm(rax, raz, -Jx, -Jz) / Ia) * CONTACT.spin);
+  b.yawRate += clampSpin((arm(rbx, rbz, Jx, Jz) / Ib) * CONTACT.spin);
+  // What each car felt, for the sound, camera shake and the drivers' reaction: its own change
+  // of speed (the light car feels the hit, the heavy one barely), scaled so two equal cars
+  // report the closing speed as before.
+  const felt = (Math.hypot(Jx, Jz) * 2) / (1 + CONTACT.restitution);
+  a.emit('bump', felt * ia);
+  b.emit('bump', felt * ib);
+  a.contact = Math.max(a.contact ?? 0, felt * ia);
+  b.contact = Math.max(b.contact ?? 0, felt * ib);
 }

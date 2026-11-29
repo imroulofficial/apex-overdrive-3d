@@ -17,6 +17,8 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const BOT_PROFILES = {
   average: { pace: 0.95, reaction: 0.32, lineNoise: 2.2, mistakesPerMin: 1.6, nitroMin: 40, pulse: false, passGap: 2.6, brakeVar: 0.05, driftNitro: 1.0 },
+  // The feel harness's driver (tools/qa/feel80.mjs): the same lap every time, no nitro.
+  clean: { avoidRamps: true, pace: 0.97, reaction: 0.001, lineNoise: 0, mistakesPerMin: 0, nitroMin: 999, pulse: false, passGap: 2.4, brakeVar: 0, driftNitro: 0 },
   good: { pace: 0.99, reaction: 0.16, lineNoise: 0.8, mistakesPerMin: 0.35, nitroMin: 55, pulse: true, passGap: 2.3, brakeVar: 0.02, driftNitro: 1.8 },
 };
 
@@ -72,6 +74,14 @@ export class PlayerBot {
       this.mistakeDir = -Math.sign(t.pathCurvature(pr, 30)) || 1;
     }
 
+    // The feel driver keeps off the partial-width ramps, so one landing does not decide a lap.
+    if (P.avoidRamps && !pr.trail) {
+      for (const r of t.ramps) {
+        const ahead = t.delta(pr.s, r.s0);
+        if (ahead < 0 || ahead > 110 || r.to - r.from > t.halfWidth * 1.8) continue;
+        if (this.lane > r.from - 1.5 && this.lane < r.to + 1.5) this.lane = r.from + t.halfWidth > t.halfWidth - r.to ? clamp(r.from - 2.5, -limit, limit) : clamp(r.to + 2.5, -limit, limit);
+      }
+    }
     let target = this.lane;
     if (this.mistake > 0) target = clamp(this.mistakeDir * limit * 1.1, -limit - 1, limit + 1);
     // Go round slower cars ahead.

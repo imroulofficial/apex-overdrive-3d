@@ -6,7 +6,8 @@ import { buildAlpineScenery } from './alpineScenery.js';
 import { buildNeonScenery } from './neonScenery.js';
 import { loadEnvAssets } from '../render/envAssets.js';
 import { SmashProps } from './props.js';
-import { Vehicle, statsToParams, NITRO } from './vehicle.js';
+import { Vehicle, NITRO } from './vehicle.js';
+import { playerParams, rivalParams, rivalDriver } from './grid.js';
 import { DriftChain } from './driftChain.js';
 import { AIDriver } from './ai.js';
 import { CarFactory, ContactShadows, FLAME, LIGHTS } from './raceCars.js';
@@ -167,6 +168,7 @@ export class Race {
     this.factory = new CarFactory(playerTemplate, { lite: this.liteCars });
     this.playerCarKey = lookKey(car, look);
     this.playerFeel = car.feel;
+    this.playerCarDef = car;
     // (Object3D.add() with no arguments logs an error, so empty lists are skipped.)
     if (this.factory.sharedMeshes.length) this.scene.add(...this.factory.sharedMeshes);
     this.contactShadows = new ContactShadows();
@@ -354,6 +356,7 @@ export class Race {
   // the Vehicle keeps simulating and the new visual just follows it.
   async setPlayerCar(car, paint, look = {}) {
     this.playerFeel = car.feel;
+    this.playerCarDef = car;
     if (lookKey(car, look) === this.playerCarKey) return;
     const old = this.player.visual;
     const oldFactory = this.factory;
@@ -448,10 +451,6 @@ export class Race {
     const mode = this.mode;
     const rand = mulberry32(Math.floor(Math.random() * 1e9));
     const base = stats ?? BASE;
-    // Rivals scale a little with the player's upgrades so races stay close, and with how hard
-    // the stage's rival set pushes.
-    const upgradeBoost = stats ? Math.max(0, (stats.speed + stats.accel + stats.handling + stats.nitro - 200) / 4) * 0.45 : 0;
-    const boost = upgradeBoost + mode.difficulty * 4;
     const rivals = this.racers.filter((r) => !r.isPlayer);
     const order = rivals.map((_, i) => i); // rival grid order (shuffled)
     for (let i = order.length - 1; i > 0; i--) {
@@ -464,16 +463,9 @@ export class Race {
       const back = 14 + Math.max(0, Math.floor(slot / 2)) * 11;
       const s = track.wrapS(course.startS - back);
       const d = slot < 0 ? 0 : slot % 2 ? 4.2 : -4.2;
-      let params;
-      if (r.isPlayer) params = statsToParams(base, this.playerFeel);
-      else {
-        params = statsToParams({
-          speed: BASE.speed + r.stats.speed + boost,
-          nitro: BASE.nitro + r.stats.nitro + boost,
-          handling: BASE.handling + r.stats.handling + boost,
-          accel: BASE.accel + r.stats.accel + boost,
-        });
-      }
+      // Same physics for everyone: each car's own feel, mass, tyres and aero (race/grid.js).
+      // Rivals scale a little with the player's upgrades and the stage's rival set.
+      const params = r.isPlayer ? playerParams(base, this.playerCarDef) : rivalParams(r, stats, mode.difficulty);
       if (!r.vehicle) r.vehicle = new Vehicle(track, params, { passiveNitro: r.isPlayer ? 0.6 : 3.2, skills: r.isPlayer });
       r.vehicle.params = params;
       r.vehicle.reset(s, d);
@@ -485,7 +477,7 @@ export class Race {
         r.vehicle.size = { halfLength: ch.length / 2, halfWidth: ch.width / 2 };
       }
       r.vehicle.proximity = false;
-      if (!r.isPlayer) r.ai = new AIDriver(r.vehicle, track, { aggression: r.aggression, skill: Math.min(1, r.skill + mode.difficulty * 0.01), laneBias: r.laneBias, rand, duel });
+      if (!r.isPlayer) r.ai = rivalDriver(r.vehicle, track, r, { stage: this.stage, difficulty: mode.difficulty, rand, duel });
       else r.ai = null;
       r.dist = -back; // metres along the course from the start line
       r.lastS = r.vehicle.proj.s;
