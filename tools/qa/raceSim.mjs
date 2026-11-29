@@ -7,7 +7,8 @@
 //   node tools/qa/raceSim.mjs --root . --bot average --runs 6 [--stages ec-01,ec-20] [--json out.json]
 //
 // The player car per chapter follows what a player owns by then (two cars each, alternating):
-// Emerald Coast Lumen EV / Kestrel, Alpine Stallion / Ridgeback, Neon City Aurelia / Vipera.
+// Emerald Coast Lumen EV / Kestrel, Alpine Stallion / Ridgeback, Neon City Aurelia / Vipera,
+// with the upgrades a player has by then (--upgrades, levels per chapter, default 0,1,2).
 import path from 'node:path';
 import { writeFile, access } from 'node:fs/promises';
 import { PlayerBot, BOT_PROFILES } from './playerBot.mjs';
@@ -40,9 +41,21 @@ const M = {
   ...(await im('src/data/weather.js')),
 };
 const G = (await exists('src/race/grid.js')) ? await im('src/race/grid.js') : null;
+// --tune '{"LEVEL_RANGE":{"pace":[0.9,1]}}': try other difficulty numbers without editing the
+// source (the exported tables are patched in place).
+if (arg('tune', '')) {
+  const D = await im('src/race/difficulty.js');
+  for (const [k, v] of Object.entries(JSON.parse(arg('tune', '')))) {
+    if (D[k] && typeof D[k] === 'object') Object.assign(D[k], v);
+    else console.warn('tune: no table', k);
+  }
+}
 
 // Body size on the ground (m): length from the roster, width from the race models.
 const WIDTH = { 'rp1-vanta': 1.9, 'kz-kestrel': 1.82, 'sv-stallion': 1.95, 'rb-ridgeback': 2.0, 'ag-aurelia': 1.9, 'mz-monza': 1.95, 'tm-tempesta': 1.9, 'rpx-hyperion': 2.0 };
+// Upgrade levels the bot's car has in every stat by each chapter (a typical career: none on the
+// coast, a couple by the Alpine pass, more in the city). Rivals scale with them (grid.js).
+const UPGRADES = Object.fromEntries(['emerald-coast', 'alpine-summit', 'neon-city'].map((c, i) => [c, +(arg('upgrades', '0,1,2').split(',')[i] ?? 0)]));
 const PLAYER_CARS = { 'emerald-coast': ['rp1-vanta', 'kz-kestrel'], 'alpine-summit': ['sv-stallion', 'rb-ridgeback'], 'neon-city': ['ag-aurelia', 'mz-monza'] };
 
 const tracks = new Map();
@@ -87,6 +100,7 @@ export function runStage(stage, playerCarId, botName, seed) {
   const rand = M.mulberry32(seed);
   const car = M.carById(playerCarId);
   const stats = { ...car.stats };
+  for (const k of Object.keys(stats)) stats[k] = Math.min(100, stats[k] + UPGRADES[stage.chapterId] * Math.min(M.STAT_PER_LEVEL, (100 - car.stats[k]) / 5));
   const racers = [{ isPlayer: true, car: car.id, stats }, ...rivals.map((r) => ({ ...r, isPlayer: false }))];
   const n = racers.length;
   const order = rivals.map((_, i) => i);
@@ -112,7 +126,10 @@ export function runStage(stage, playerCarId, botName, seed) {
     r.vehicle.size = { halfLength: len / 2, halfWidth: WIDTH[cid] / 2 };
     r.vehicle.reset(s, d);
     if (r.isPlayer) r.ai = new PlayerBot(r.vehicle, track, BOT_PROFILES[botName], rand, { wetGrip: M.wetGrip });
-    else if (G) r.ai = G.rivalDriver(r.vehicle, track, r, { stage, difficulty: mode.difficulty, rand, duel });
+    else if (G) {
+      r.ai = G.rivalDriver(r.vehicle, track, r, { stage, difficulty: mode.difficulty, rand, duel });
+      if (r.ai.nitroRate) r.vehicle.passiveNitro = r.ai.nitroRate;
+    }
     else r.ai = new M.AIDriver(r.vehicle, track, { aggression: r.aggression, skill: Math.min(1, r.skill + mode.difficulty * 0.01), laneBias: r.laneBias, rand, duel });
     r.dist = -back;
     r.lastS = r.vehicle.proj.s;
@@ -227,13 +244,15 @@ async function main() {
     const res = [];
     for (let k = 0; k < RUNS; k++) res.push({ car: cars[k % 2], ...runStage(st, cars[k % 2], BOT, SEED * 1000 + st.index * 37 + k) });
     const wins = res.filter((r) => r.position === 1).length;
-    out.stages[st.stageId] = { mode: st.gameMode, band: BANDS[st.chapterId], wins, runs: RUNS, pos: res.map((r) => r.position), gap: +(res.reduce((a, r) => a + r.gap, 0) / RUNS).toFixed(2), bumps: +(res.reduce((a, r) => a + r.playerBumps, 0) / RUNS).toFixed(1), recov: res.reduce((a, r) => a + r.recoveries, 0) };
+    const podiums = res.filter((r) => r.position <= 3).length;
+    out.stages[st.stageId] = { mode: st.gameMode, band: BANDS[st.chapterId], wins, podiums, runs: RUNS, pos: res.map((r) => r.position), gap: +(res.reduce((a, r) => a + r.gap, 0) / RUNS).toFixed(2), bumps: +(res.reduce((a, r) => a + r.playerBumps, 0) / RUNS).toFixed(1), recov: res.reduce((a, r) => a + r.recoveries, 0) };
     console.log(st.stageId, st.gameMode.padEnd(11), `${wins}/${RUNS}`, res.map((r) => r.position).join(''), 'gap', out.stages[st.stageId].gap, 'bumps', out.stages[st.stageId].bumps, 'recov', out.stages[st.stageId].recov);
   }
   const bands = {};
   for (const s of Object.values(out.stages)) {
-    const b = (bands[s.band] ??= { wins: 0, runs: 0 });
+    const b = (bands[s.band] ??= { wins: 0, podiums: 0, runs: 0 });
     b.wins += s.wins;
+    b.podiums += s.podiums;
     b.runs += s.runs;
   }
   for (const [k, b] of Object.entries(bands)) console.log(k, `${b.wins}/${b.runs}`, `${Math.round((100 * b.wins) / b.runs)}%`);

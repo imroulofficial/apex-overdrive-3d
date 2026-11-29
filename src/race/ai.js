@@ -11,7 +11,8 @@ import { levelProfile } from './difficulty.js';
 //                how they come back from a knock
 //   level        the stage's difficulty (difficulty.js levelProfile): pace, mistakes,
 //                consistency, reaction, aggression and nitro craft scale with career progress
-//   reaction     they see a slower corner speed or a car ahead a moment late
+//   reaction     they leave the line a moment after the green light, and see a slower corner
+//                speed or a car ahead a moment late
 //   lines        every corner gets its own braking point and its own line (not the same
 //                perfect apex each lap)
 //   mistakes     running wide, braking too late, a small slide, a missed apex; each costs a
@@ -70,6 +71,8 @@ export class AIDriver {
     this.persona = typeof personality === 'string' ? PERSONALITIES[personality] ?? personalityFor(aggression) : personality ?? personalityFor(aggression);
     this.level = typeof level === 'number' ? levelProfile(level) : level;
     this.aggression = clamp(aggression * this.level.aggression, 0, 1);
+    // How fast this driver's nitro bar fills (the race sets the car's passive rate to it).
+    this.nitroRate = this.level.nitroRate ?? 3.2;
     this.input = { steer: 0, throttle: 1, brake: false, brakePressed: false, nitroTaps: [] };
     this.reset();
   }
@@ -94,6 +97,8 @@ export class AIDriver {
     this.passT = 0;
     this.defendT = 0;
     this.wobblePhase = this.rand() * 10;
+    // Reaction to the green light: nobody leaves the line on the exact frame.
+    this.launch = (0.12 + this.rand() * 0.35) * this.persona.reaction * this.level.reaction * 3;
     this.mistakes = 0; // for the QA harness
   }
 
@@ -327,6 +332,11 @@ export class AIDriver {
     if (Math.abs(err) > 0.5) targetSpeed = Math.min(targetSpeed, 18);
     input.brake = speed > targetSpeed + 2.5;
     input.throttle = speed < targetSpeed ? 1 : 0.2;
+    if (this.launch > 0 && ctx.racing) {
+      this.launch -= dt;
+      input.throttle = 0;
+      input.brake = false;
+    }
 
     // Nitro on clear straights (the less skilled fire it anywhere, and seldom pulse).
     this.nitroCooldown -= dt;

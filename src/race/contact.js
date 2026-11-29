@@ -17,7 +17,9 @@ function radius(h, hl, hw, nx, nz) {
 }
 
 // Deepest point of box (x, z, h, hl, hw) along direction (dx, dz): the corner (or the middle of
-// the edge when two corners tie) furthest that way. Writes px, pz.
+// the edge when two corners tie) furthest that way. Writes px, pz, and in `edge` the two
+// corners when it is an edge (edge.n = 2).
+const edge = { n: 0, ax: 0, az: 0, bx: 0, bz: 0 };
 function support(x, z, h, hl, hw, dx, dz) {
   const fx = Math.cos(h);
   const fz = -Math.sin(h);
@@ -36,15 +38,40 @@ function support(x, z, h, hl, hw, dx, dz) {
       sx = cx;
       sz = cz;
       n = 1;
+      edge.ax = cx;
+      edge.az = cz;
     } else if (p > best - 0.02) {
       sx += cx;
       sz += cz;
       n += 1;
       best = Math.max(best, p);
+      edge.bx = cx;
+      edge.bz = cz;
     }
   }
+  edge.n = n;
   out.px = sx / n;
   out.pz = sz / n;
+}
+
+// Edge against face: the contact is the middle of the part of the incident edge that lies
+// over the reference face (box rx, rz, rh, rhl, rhw), not the middle of the whole edge, so a
+// car that hits another's tail half-on is pushed on the side it hit (and turns).
+function clipEdge(rx0, rz0, rh, rhl, rhw, nx, nz) {
+  if (edge.n !== 2) return;
+  const tx = -nz;
+  const tz = nx;
+  const c = rx0 * tx + rz0 * tz;
+  const r = radius(rh, rhl, rhw, tx, tz);
+  const a = edge.ax * tx + edge.az * tz;
+  const b = edge.bx * tx + edge.bz * tz;
+  const lo = Math.max(Math.min(a, b), c - r);
+  const hi = Math.min(Math.max(a, b), c + r);
+  if (hi < lo) return;
+  const mid = (lo + hi) / 2;
+  const shift = mid - (a + b) / 2;
+  out.px += tx * shift;
+  out.pz += tz * shift;
 }
 
 // Separating-axis test of boxes A and B. Returns null when apart, else (one shared object)
@@ -80,8 +107,13 @@ export function boxContact(ax, az, ah, ahl, ahw, bx, bz, bh, bhl, bhw) {
     }
   }
   // Contact point: the other box's deepest corner into the face that separates them least.
-  if (fromA) support(bx, bz, bh, bhl, bhw, -nx, -nz);
-  else support(ax, az, ah, ahl, ahw, nx, nz);
+  if (fromA) {
+    support(bx, bz, bh, bhl, bhw, -nx, -nz);
+    clipEdge(ax, az, ah, ahl, ahw, nx, nz);
+  } else {
+    support(ax, az, ah, ahl, ahw, nx, nz);
+    clipEdge(bx, bz, bh, bhl, bhw, nx, nz);
+  }
   out.depth = depth;
   out.nx = nx;
   out.nz = nz;

@@ -477,8 +477,10 @@ export class Race {
         r.vehicle.size = { halfLength: ch.length / 2, halfWidth: ch.width / 2 };
       }
       r.vehicle.proximity = false;
-      if (!r.isPlayer) r.ai = rivalDriver(r.vehicle, track, r, { stage: this.stage, difficulty: mode.difficulty, rand, duel });
-      else r.ai = null;
+      if (!r.isPlayer) {
+        r.ai = rivalDriver(r.vehicle, track, r, { stage: this.stage, difficulty: mode.difficulty, rand, duel });
+        r.vehicle.passiveNitro = r.ai.nitroRate;
+      } else r.ai = null;
       r.dist = -back; // metres along the course from the start line
       r.lastS = r.vehicle.proj.s;
       r.lapsDone = -1;
