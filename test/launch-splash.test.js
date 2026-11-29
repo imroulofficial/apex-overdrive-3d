@@ -54,3 +54,10 @@ test('MainActivity installs the splash and holds the logo until the page is read
   const plugin = await read('android/app/src/main/java/com/redpenstudio/apexoverdrive/LaunchSplashPlugin.java');
   assert.match(plugin, /@CapacitorPlugin\(name = "LaunchSplash"\)/);
 });
+
+test('Android resource XML comments hold no "--" (aapt refuses them, the release build fails)', async () => {
+  for (const p of ['android/app/src/main/res/values/splash.xml', 'android/app/src/main/res/values/styles.xml', 'android/app/src/main/res/drawable/splash_icon.xml']) {
+    const xml = await read(p);
+    for (const [, body] of xml.matchAll(/<!--([\s\S]*?)-->/g)) assert.ok(!body.includes('--'), `${p}: "--" inside a comment`);
+  }
+});
