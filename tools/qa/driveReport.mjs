@@ -48,7 +48,7 @@ const MAXES = [
 ];
 
 function tally(run) {
-  const out = { counters: {}, maxes: {}, props: {}, outcome: {}, races: 0, failed: 0, errors: 0, feel: {} };
+  const out = { counters: {}, maxes: {}, props: {}, outcome: {}, races: 0, failed: 0, errors: 0, feel: {}, frames: 0, takeoffs: 0 };
   for (const res of run.results) {
     if (res.failed) {
       out.failed += 1;
@@ -59,6 +59,8 @@ function tally(run) {
     out.outcome[res.result.reason] = (out.outcome[res.result.reason] ?? 0) + 1;
     const b = biomeOf(res.stage);
     for (const r of res.racers) {
+      out.frames += r.stats.frames ?? 0;
+      out.takeoffs += r.stats.takeoffs ?? 0;
       for (const [label, , f] of COUNTERS) {
         const row = (out.counters[label] ??= { EC: 0, AS: 0, NC: 0 });
         row[b] += f(r.stats);
@@ -111,6 +113,29 @@ for (const k of ['maxSpeed', 'maxHeight']) {
   const b = T.before.props;
   const a = T.after?.props ?? {};
   lines.push(`| Prop flight ${k === 'maxSpeed' ? 'top speed (m/s)' : 'max height (m)'} | C7 | ${fmt(b.EC?.[k], 1)} | ${fmt(a.EC?.[k], 1)} | ${fmt(b.AS?.[k], 1)} | ${fmt(a.AS?.[k], 1)} | ${fmt(b.NC?.[k], 1)} | ${fmt(a.NC?.[k], 1)} | | |`);
+}
+
+// The same counters for the time the cars were out there: a run where the player survives
+// more Elimination rounds or the field finishes later drives more frames and more jumps, so
+// a raw total can rise with no new glitch. Per million car-frames; the jump counters
+// (takeoff, launch, landing, ramp wheels) per 1000 takeoffs as well.
+if (T.after) {
+  const JUMPY = /ramp|launch|landing/i;
+  lines.push('');
+  lines.push(`Car-frames before ${T.before.frames}, after ${T.after.frames} (x${(T.after.frames / Math.max(1, T.before.frames)).toFixed(3)}); takeoffs before ${T.before.takeoffs}, after ${T.after.takeoffs}.`);
+  lines.push('');
+  lines.push('| Glitch | ID | Per M frames before | Per M frames after | Per 1000 takeoffs before | Per 1000 takeoffs after |');
+  lines.push('|---|---|---|---|---|---|');
+  for (const [label, id] of COUNTERS) {
+    const tot = (t) => {
+      const r = t.counters[label] ?? { EC: 0, AS: 0, NC: 0 };
+      return r.EC + r.AS + r.NC;
+    };
+    const pf = (t) => (tot(t) / Math.max(1, t.frames)) * 1e6;
+    const pt = (t) => (tot(t) / Math.max(1, t.takeoffs)) * 1000;
+    const jumpy = JUMPY.test(label);
+    lines.push(`| ${label} | ${id} | ${fmt(pf(T.before), 2)} | ${fmt(pf(T.after), 2)} | ${jumpy ? fmt(pt(T.before), 1) : ''} | ${jumpy ? fmt(pt(T.after), 1) : ''} |`);
+  }
 }
 
 // Driving feel per player car.
