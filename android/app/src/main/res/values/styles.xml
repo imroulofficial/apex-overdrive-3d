@@ -24,21 +24,23 @@
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
 
-    <!-- Launch theme. The system splash must be invisible (v76): Android 12+ shows it on every
-         cold start and apps cannot turn it off, so it is plain black with a transparent icon,
-         exactly the first frame of the game's own splash (which fades in from black). Older
-         versions show windowBackground until the WebView draws, so that is plain black too. -->
+    <!-- Launch theme (versionCode 77). The system splash is the game's opening picture: its logo
+         (drawable/splash_icon) on the game's background colour, shown by Android the moment the
+         icon is tapped, before the app's process even runs. Android 12+ draws it natively;
+         older versions get the same picture from androidx core-splashscreen
+         (MainActivity installs it). MainActivity then holds the same logo in a native layer over
+         the WebView until the game's own splash has drawn it (window.LaunchSplash.ready() in
+         index.html), so there is no black gap and no Android default icon. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@android:color/black</item>
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:background">@color/splash_background</item>
+        <item name="android:windowBackground">@color/splash_background</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
-        <item name="windowSplashScreenBackground">@android:color/black</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
         <item name="windowSplashScreenAnimationDuration">0</item>
-        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@android:color/black</item>
-        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/splash_blank</item>
-        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="s">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/splash_icon</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>
