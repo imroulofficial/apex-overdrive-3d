@@ -643,40 +643,14 @@ export class Vehicle {
   }
 
   // input: { steer -1..1 (right +), throttle 0..1, brake 0..1 or bool, brakePressed bool, nitroTaps [] }
-  step(dt, input, time) {
+  // One step of steering, engine, brakes and grip (on the ground) or air control (flying):
+  // the new heading, velocity, slip and load. `vF` is the forward speed at the step's start.
+  drive(dt, input, time, pr, steer, brake, vF) {
     const P = this.params;
     const track = this.track;
-    let pr = this.locate();
-    this.updateSurface();
     const S = this.surf;
-    // The grip the driver feels through the wheel (surface, tyres, water, ice), over about
-    // half a second: drivers (ai.js) set their corner speeds by it.
-    this.gripFeel += (S.grip - this.gripFeel) * Math.min(1, dt * 2);
-    if (this.perfectT > 0) this.perfectT = Math.max(0, this.perfectT - dt);
-
-    for (const t of input.nitroTaps) this.tapNitro(t);
-    if (this.boostT > 0) {
-      this.boostT -= dt;
-      if (this.boostT <= 0) {
-        this.boostT = 0;
-        this.tier = 0;
-        this.canPulse = false;
-      }
-    }
-    this.addNitro(this.passiveNitro * dt);
-
-    let fx = Math.cos(this.heading);
-    let fz = -Math.sin(this.heading);
-    let vF = this.vel.x * fx + this.vel.y * fz;
-    const steer = input.steer;
-    // Analog brake (touch pedals) or a bool (keys, AI, the drift button).
-    const brake = input.brake === true ? 1 : +input.brake || 0;
-    this.brake = brake;
-
-    if (!this.airborne && !this.drifting && input.brakePressed && Math.abs(steer) > 0.25 && vF > 14) {
-      this.startDrift(Math.sign(steer));
-    }
-
+    let fx;
+    let fz;
     const load = this.load;
     if (!this.airborne) {
       // Yaw.
@@ -795,6 +769,48 @@ export class Vehicle {
       this.forward = this.vel.x * fx + this.vel.y * fz;
       this.braking = false;
     }
+  }
+
+  step(dt, input, time) {
+    const P = this.params;
+    const track = this.track;
+    let pr = this.locate();
+    this.updateSurface();
+    const S = this.surf;
+    // The grip the driver feels through the wheel (surface, tyres, water, ice), over about
+    // half a second: drivers (ai.js) set their corner speeds by it.
+    this.gripFeel += (S.grip - this.gripFeel) * Math.min(1, dt * 2);
+    if (this.perfectT > 0) this.perfectT = Math.max(0, this.perfectT - dt);
+
+    const taps = input.nitroTaps;
+    for (let i = 0; i < taps.length; i++) this.tapNitro(taps[i]);
+    if (this.boostT > 0) {
+      this.boostT -= dt;
+      if (this.boostT <= 0) {
+        this.boostT = 0;
+        this.tier = 0;
+        this.canPulse = false;
+      }
+    }
+    this.addNitro(this.passiveNitro * dt);
+
+    let fx = Math.cos(this.heading);
+    let fz = -Math.sin(this.heading);
+    let vF = this.vel.x * fx + this.vel.y * fz;
+    const steer = input.steer;
+    // Analog brake (touch pedals) or a bool (keys, AI, the drift button).
+    const brake = input.brake === true ? 1 : +input.brake || 0;
+    this.brake = brake;
+
+    if (!this.airborne && !this.drifting && input.brakePressed && Math.abs(steer) > 0.25 && vF > 14) {
+      this.startDrift(Math.sign(steer));
+    }
+
+    // Tyres and engine on the ground, momentum in the air (their own method: a smaller step
+    // keeps the JIT inlining its helpers, so per-frame numbers are not boxed on the heap).
+    this.drive(dt, input, time, pr, steer, brake, vF);
+    fx = Math.cos(this.heading);
+    fz = -Math.sin(this.heading);
 
     // Integrate horizontal motion.
     this.pos.x += this.vel.x * dt;

@@ -167,6 +167,8 @@ export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.15, maxSpin:
 const AIRBORNE_CLEAR = 3.4;
 // Moment arm of a unit impulse along direction (ux, uz) applied at (rx, rz): rz ux - rx uz.
 const arm = (rx, rz, ux, uz) => rz * ux - rx * uz;
+// A car's footprint corner radius (the reach of its box from the centre), kept on its size.
+const cornerReach = (size) => size.reach ?? (size.reach = Math.hypot(size.halfLength, size.halfWidth));
 const clampSpin = (w) => Math.max(-CONTACT.maxSpin, Math.min(CONTACT.maxSpin, w));
 const massOf = (v) => v.mass ?? 1500;
 const inertiaOf = (v) => v.inertia ?? (massOf(v) * (4 * v.size.halfLength ** 2 + 4 * v.size.halfWidth ** 2)) / 12;
@@ -182,7 +184,7 @@ export function collideCars(a, b) {
   const dx0 = b.pos.x - a.pos.x;
   const dz0 = b.pos.z - a.pos.z;
   // Quick reject on the boxes' circumscribed circles (corner to corner counts too).
-  const reach = Math.hypot(a.size.halfLength, a.size.halfWidth) + Math.hypot(b.size.halfLength, b.size.halfWidth);
+  const reach = cornerReach(a.size) + cornerReach(b.size);
   const dy = Math.abs(a.pos.y - b.pos.y);
   if (dx0 * dx0 + dz0 * dz0 > reach * reach || dy > AIRBORNE_CLEAR) return;
   const c = boxContact(a.pos.x, a.pos.z, a.heading, a.size.halfLength, a.size.halfWidth, b.pos.x, b.pos.z, b.heading, b.size.halfLength, b.size.halfWidth);

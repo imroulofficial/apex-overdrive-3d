@@ -56,8 +56,9 @@ export const BOSS_STEP = { 'emerald-coast': 0.23, 'alpine-summit': -0.38, 'neon-
 // band stays inside its 30-45% target.
 export const STAGE_OFFSET = {
   'ec-11': -0.2,
-  'as-17': -0.255,
-  'as-19': -0.09,
+  'as-06': -0.06,
+  'as-17': -0.29,
+  'as-19': -0.13,
   'nc-01': 0.12,
   'nc-04': -0.24,
   'nc-05': 0.04,
@@ -65,7 +66,7 @@ export const STAGE_OFFSET = {
   'nc-09': -0.84,
   'nc-11': -0.165,
   'nc-14': -0.21,
-  'nc-15': -0.285,
+  'nc-15': -0.31,
   'nc-17': -0.205,
   'nc-19': -0.27,
   'nc-20': -0.09,

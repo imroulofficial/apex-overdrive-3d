@@ -88,6 +88,7 @@ export class AIDriver {
     this.avoid = this.lane;
     this.trailPicks = new Map();
     this.seen = 0; // the corner speed as the driver has registered it
+    this._follow = Infinity; // traffic(): distance to a slower car ahead
     this.cornerS = -1e9; // where the current corner's braking point / line were chosen
     this.cornerPace = 1;
     this.lineOffset = 0;
@@ -140,96 +141,12 @@ export class AIDriver {
   }
 
   // ctx: { time, cars: [{ vehicle, progress }], props: SmashProps, rival (the player's car) }
-  update(dt, ctx) {
+  // The line through traffic (passing, room, defending, the duel) and round the props; the
+  // distance to a slower car ahead goes in this._follow.
+  traffic(dt, ctx, pr, limit, speed, onTrail) {
     const v = this.v;
     const track = this.track;
-    const pr = v.proj;
-    const input = this.input;
     const P = this.persona;
-    const L = this.level;
-    input.nitroTaps.length = 0;
-    input.brakePressed = false;
-    const onTrail = !!pr.trail;
-    const limit = onTrail ? Math.max(1.2, pr.trail.halfWidthAt(pr.ls) - 1.8) : track.halfWidth - 1.6;
-    const speed = Math.max(0, v.forward);
-
-    // A knock from another car: the careful lift and settle, the aggressive barely flinch.
-    if (v.contact > 3) {
-      this.recoverT = Math.max(this.recoverT, P.recover * Math.min(1.5, v.contact / 6));
-      if (v.contact > 6 && !this.mistake && this.rand() < 0.5) {
-        this.mistake = MISTAKES.slide;
-        this.mistakeKind = 'slide';
-        this.mistakeT = MISTAKES.slide.time;
-        this.mistakeDir = this.rand() < 0.5 ? -1 : 1;
-      }
-    }
-    v.contact = 0;
-    if (this.recoverT > 0) this.recoverT -= dt;
-    if (this.mistake) {
-      this.mistakeT -= dt;
-      if (this.mistakeT <= 0) this.mistake = null;
-    }
-    // Running out of road: whatever went wrong, the driver catches it at the edge of the tarmac
-    // (a lift and the line back in), so a mistake costs time but never ends on the verge.
-    // (Looks 0.6 s ahead along the car's sideways drift, so the catch comes before the edge.)
-    let atEdge = false;
-    if (!onTrail && !v.zone) {
-      const ef = this._ef || (this._ef = {});
-      track.frame(pr.s, ef);
-      const drift = v.vel.x * ef.rx + v.vel.z * ef.rz;
-      atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.0 && drift * pr.d > 0;
-    }
-    if (atEdge) this.mistake = null;
-
-    // Corners: each one gets its own braking point, line and maybe a mistake.
-    const kAhead = track.pathCurvature(pr, 40);
-    if (Math.abs(kAhead) > 1 / 250 && track.delta(this.cornerS, pr.s) > 70) this.nextCorner(pr, kAhead, limit);
-
-    // Lane planning.
-    this.laneTimer -= dt;
-    if (this.laneTimer <= 0) {
-      this.laneTimer = 2.5 + this.rand() * (5 - this.aggression * 3);
-      const k = track.pathCurvature(pr, 60);
-      // Aggressive drivers favour the inside line of the next corner.
-      const inside = Math.abs(k) > 1 / 300 ? Math.sign(k) * limit * 0.6 * this.aggression : 0;
-      this.lane = clamp(this.laneBias * limit + inside + this.lineOffset + (this.rand() - 0.5) * 6, -limit, limit);
-    }
-
-    // An open trail fork ahead: keep to the side that leads where we want to go, and aim the
-    // look-ahead down that branch (`via`) so a car never drifts onto the wrong one.
-    let via = null; // 'trail' | 'main' while choosing at a fork
-    let viaTrail = null;
-    if (!track.forced) {
-      const trails = track.trails;
-      for (let i = 0; i < trails.length; i++) {
-        const t = trails[i];
-        const ahead = track.delta(pr.s, t.s0);
-        if (ahead > 110 || ahead < -t.length) continue;
-        const ls = t.localS(pr.s);
-        if (onTrail ? pr.trail !== t || pr.ls > t.forkEnd : ls > t.forkEnd) continue;
-        viaTrail = t;
-        via = this.takesTrail(t) ? 'trail' : 'main';
-        if (!onTrail) this.lane = via === 'trail' ? t.side * limit : -t.side * limit * 0.35;
-        this.laneTimer = Math.max(this.laneTimer, 0.5);
-      }
-    }
-    if (onTrail) this.lane = clamp(this.lane, -limit, limit);
-
-    // Ramps: the bold go for them, the cautious steer around partial ones.
-    const ramps = onTrail ? NO_RAMPS : track.ramps;
-    for (let i = 0; i < ramps.length; i++) {
-      const r = ramps[i];
-      const ahead = track.delta(pr.s, r.s0);
-      if (ahead < 0 || ahead > 110) continue;
-      const centre = (r.from + r.to) / 2;
-      const fullWidth = r.to - r.from > track.halfWidth * 1.8;
-      if (fullWidth) continue;
-      if (this.aggression > 0.55) this.lane = clamp(centre, -limit, limit);
-      else if (this.lane > r.from - 1 && this.lane < r.to + 1) {
-        this.lane = r.from + track.halfWidth > track.halfWidth - r.to ? clamp(r.from - 2, -limit, limit) : clamp(r.to + 2, -limit, limit);
-      }
-    }
-
     // Traffic: pass cars ahead in our lane on a committed side, leave room to a car alongside,
     // and cover the inside from a car closing behind.
     let target = this.lane;
@@ -302,38 +219,23 @@ export class AIDriver {
       const items = ctx.props.items;
       for (let i = 0; i < items.length; i++) {
         const p = items[i];
-        if (p.state !== 'idle') continue;
+        if (p.state !== 'idle' || Math.abs(p.d - target) >= 1.8) continue;
         const ahead = track.delta(pr.s, p.s);
         if (ahead <= 2 || ahead > 40) continue;
-        if (Math.abs(p.d - target) < 1.8) target = clamp(p.d + (p.d > 0 ? -2.6 : 2.6), -limit, limit);
+        target = clamp(p.d + (p.d > 0 ? -2.6 : 2.6), -limit, limit);
       }
     }
-    // A mistake takes the line to the outside of the corner.
-    if (this.mistake) target = clamp(target + this.mistakeDir * this.mistake.wide * limit, -limit, limit);
-    // Heading for the edge: the line goes back in at once (no reaction delay for this one).
-    if (atEdge) {
-      const side = Math.sign(pr.d);
-      target = side * Math.min(target * side, limit - 1);
-      this.avoid = side * Math.min(this.avoid * side, limit - 0.5);
-    }
-    // The line follows the plan at the driver's speed of reaction.
-    this.avoid += (target - this.avoid) * Math.min(1, dt / (0.18 + 0.9 * P.reaction * L.reaction));
+    this._follow = follow;
+    return target;
+  }
 
-    // Pure pursuit toward the look-ahead point.
-    const look = 9 + speed * 0.5;
-    const f = this._f || (this._f = {});
-    if (via === 'trail' && !onTrail) viaTrail.frame(Math.max(0, viaTrail.localS(pr.s)) + look, f);
-    else if (via === 'main' && onTrail) track.frame(pr.s + look, f);
-    else track.pathFrame(pr, look, f);
-    const tx = f.x + f.rx * this.avoid - v.pos.x;
-    const tz = f.z + f.rz * this.avoid - v.pos.z;
-    const desired = Math.atan2(-tz, tx);
-    let err = wrapAngle(desired - v.heading);
-    if (v.airborne) err *= 0.3;
-    let steer = -err * 2.6;
-    if (this.mistake?.wobble) steer += Math.sin((ctx.time + this.wobblePhase) * 9) * this.mistake.wobble;
-    input.steer = clamp(steer, -1, 1);
-
+  // Throttle, brake and nitro for this step (into this.input).
+  pace(dt, ctx, pr, speed, err, follow, atEdge) {
+    const v = this.v;
+    const track = this.track;
+    const input = this.input;
+    const P = this.persona;
+    const L = this.level;
     // Speed: the corner profile ahead (as far as this driver looks), scaled by the grip they
     // feel, their own pace, the stage's level, this corner's braking point and any mistake.
     let profile = Infinity;
@@ -375,6 +277,131 @@ export class AIDriver {
         this.nitroCooldown = (6 + this.rand() * 8 * (1.2 - this.aggression)) * (this.duel ? 0.55 : 1) / P.nitro;
       }
     }
+  }
+
+  update(dt, ctx) {
+    const v = this.v;
+    const track = this.track;
+    const pr = v.proj;
+    const input = this.input;
+    const P = this.persona;
+    const L = this.level;
+    input.nitroTaps.length = 0;
+    input.brakePressed = false;
+    const onTrail = !!pr.trail;
+    const limit = onTrail ? Math.max(1.2, pr.trail.halfWidthAt(pr.ls) - 1.8) : track.halfWidth - 1.6;
+    const speed = Math.max(0, v.forward);
+
+    // A knock from another car: the careful lift and settle, the aggressive barely flinch.
+    if (v.contact > 3) {
+      this.recoverT = Math.max(this.recoverT, P.recover * Math.min(1.5, v.contact / 6));
+      if (v.contact > 6 && !this.mistake && this.rand() < 0.5) {
+        this.mistake = MISTAKES.slide;
+        this.mistakeKind = 'slide';
+        this.mistakeT = MISTAKES.slide.time;
+        this.mistakeDir = this.rand() < 0.5 ? -1 : 1;
+      }
+    }
+    v.contact = 0;
+    if (this.recoverT > 0) this.recoverT -= dt;
+    if (this.mistake) {
+      this.mistakeT -= dt;
+      if (this.mistakeT <= 0) this.mistake = null;
+    }
+    // Running out of road: whatever went wrong, the driver catches it at the edge of the tarmac
+    // (a lift and the line back in), so a mistake costs time but never ends on the verge.
+    // (Looks 0.6 s ahead along the car's sideways drift, so the catch comes before the edge.)
+    let atEdge = false;
+    if (!onTrail && !v.zone && Math.abs(pr.d) > track.halfWidth - 5) {
+      const ef = this._ef || (this._ef = {});
+      track.frame(pr.s, ef);
+      const drift = v.vel.x * ef.rx + v.vel.y * ef.rz; // vel is (x, z)
+      atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.0 && drift * pr.d > 0;
+    }
+    if (atEdge) this.mistake = null;
+
+    // Corners: each one gets its own braking point, line and maybe a mistake.
+    if (track.delta(this.cornerS, pr.s) > 70) {
+      const kAhead = track.pathCurvature(pr, 40);
+      if (Math.abs(kAhead) > 1 / 250) this.nextCorner(pr, kAhead, limit);
+    }
+
+    // Lane planning.
+    this.laneTimer -= dt;
+    if (this.laneTimer <= 0) {
+      this.laneTimer = 2.5 + this.rand() * (5 - this.aggression * 3);
+      const k = track.pathCurvature(pr, 60);
+      // Aggressive drivers favour the inside line of the next corner.
+      const inside = Math.abs(k) > 1 / 300 ? Math.sign(k) * limit * 0.6 * this.aggression : 0;
+      this.lane = clamp(this.laneBias * limit + inside + this.lineOffset + (this.rand() - 0.5) * 6, -limit, limit);
+    }
+
+    // An open trail fork ahead: keep to the side that leads where we want to go, and aim the
+    // look-ahead down that branch (`via`) so a car never drifts onto the wrong one.
+    let via = null; // 'trail' | 'main' while choosing at a fork
+    let viaTrail = null;
+    if (!track.forced) {
+      const trails = track.trails;
+      for (let i = 0; i < trails.length; i++) {
+        const t = trails[i];
+        const ahead = track.delta(pr.s, t.s0);
+        if (ahead > 110 || ahead < -t.length) continue;
+        const ls = t.localS(pr.s);
+        if (onTrail ? pr.trail !== t || pr.ls > t.forkEnd : ls > t.forkEnd) continue;
+        viaTrail = t;
+        via = this.takesTrail(t) ? 'trail' : 'main';
+        if (!onTrail) this.lane = via === 'trail' ? t.side * limit : -t.side * limit * 0.35;
+        this.laneTimer = Math.max(this.laneTimer, 0.5);
+      }
+    }
+    if (onTrail) this.lane = clamp(this.lane, -limit, limit);
+
+    // Ramps: the bold go for them, the cautious steer around partial ones.
+    const ramps = onTrail ? NO_RAMPS : track.ramps;
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
+      const ahead = track.delta(pr.s, r.s0);
+      if (ahead < 0 || ahead > 110) continue;
+      const centre = (r.from + r.to) / 2;
+      const fullWidth = r.to - r.from > track.halfWidth * 1.8;
+      if (fullWidth) continue;
+      if (this.aggression > 0.55) this.lane = clamp(centre, -limit, limit);
+      else if (this.lane > r.from - 1 && this.lane < r.to + 1) {
+        this.lane = r.from + track.halfWidth > track.halfWidth - r.to ? clamp(r.from - 2, -limit, limit) : clamp(r.to + 2, -limit, limit);
+      }
+    }
+
+    // Traffic, the duel and props (their own method: a smaller update keeps the JIT inlining
+    // its little helpers, so the per-frame numbers are not boxed on the heap).
+    let target = this.traffic(dt, ctx, pr, limit, speed, onTrail);
+    const follow = this._follow;
+    // A mistake takes the line to the outside of the corner.
+    if (this.mistake) target = clamp(target + this.mistakeDir * this.mistake.wide * limit, -limit, limit);
+    // Heading for the edge: the line goes back in at once (no reaction delay for this one).
+    if (atEdge) {
+      const side = Math.sign(pr.d);
+      target = side * Math.min(target * side, limit - 1);
+      this.avoid = side * Math.min(this.avoid * side, limit - 0.5);
+    }
+    // The line follows the plan at the driver's speed of reaction.
+    this.avoid += (target - this.avoid) * Math.min(1, dt / (0.18 + 0.9 * P.reaction * L.reaction));
+
+    // Pure pursuit toward the look-ahead point.
+    const look = 9 + speed * 0.5;
+    const f = this._f || (this._f = {});
+    if (via === 'trail' && !onTrail) viaTrail.frame(Math.max(0, viaTrail.localS(pr.s)) + look, f);
+    else if (via === 'main' && onTrail) track.frame(pr.s + look, f);
+    else track.pathFrame(pr, look, f);
+    const tx = f.x + f.rx * this.avoid - v.pos.x;
+    const tz = f.z + f.rz * this.avoid - v.pos.z;
+    const desired = Math.atan2(-tz, tx);
+    let err = wrapAngle(desired - v.heading);
+    if (v.airborne) err *= 0.3;
+    let steer = -err * 2.6;
+    if (this.mistake?.wobble) steer += Math.sin((ctx.time + this.wobblePhase) * 9) * this.mistake.wobble;
+    input.steer = clamp(steer, -1, 1);
+
+    this.pace(dt, ctx, pr, speed, err, follow, atEdge);
 
     // Unstick after a crash against the fence.
     if (ctx.racing && speed < 2.5) {
