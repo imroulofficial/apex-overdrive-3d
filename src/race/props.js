@@ -367,7 +367,8 @@ export class SmashProps {
 
   write(p) {
     this._m.compose(p.pos, p.quat, p.state === 'broken' ? this._zero : this._one);
-    for (const mesh of p.meshes) mesh.setMatrixAt(p.slot, this._m);
+    const meshes = p.meshes;
+    for (let i = 0; i < meshes.length; i++) meshes[i].setMatrixAt(p.slot, this._m);
   }
 
   // Returns the props this car hit this step (each prop at most once per hit). The car is the

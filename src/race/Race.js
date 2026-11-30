@@ -801,7 +801,8 @@ export class Race {
 
     // Visuals, drawn where the cars are at this instant (between the last two steps).
     this.blendCars();
-    for (const r of this.racers) {
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
       if (r.out && !r.isPlayer) continue;
       if (r.isPlayer) r.visual.steerInput = r.ai ? r.ai.input.steer : r.out ? 0 : playerInput.steer;
       else r.visual.steerInput = r.ai.input.steer;
@@ -844,7 +845,10 @@ export class Race {
     const pend = (this.pending ??= { taps: [], brakePressed: false });
     if (n === 0) {
       // No step this frame: keep the edges for the next one.
-      for (const t of playerInput.nitroTaps) pend.taps.push(t);
+      for (let q = 0; q < playerInput.nitroTaps.length; q++) {
+        const t = playerInput.nitroTaps[q];
+        pend.taps.push(t);
+      }
       pend.brakePressed ||= playerInput.brakePressed;
       return;
     }
@@ -862,7 +866,8 @@ export class Race {
 
   // Each car's pose before the step, for drawing between steps.
   saveCars() {
-    for (const r of this.racers) {
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
       const v = r.vehicle;
       if (!v) continue;
       const p = (v.prevPose ??= { x: 0, y: 0, z: 0, heading: 0, pitch: 0, forward: 0, vx: 0, vz: 0, yawRate: 0 });
@@ -888,7 +893,8 @@ export class Race {
     this.blended = false;
     const k = this.physicsClock.blend;
     if (Math.abs(k) <= 1e-4) return;
-    for (const r of this.racers) {
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
       const v = r.vehicle;
       const p = v?.prevPose;
       if (!p) continue;
@@ -920,7 +926,8 @@ export class Race {
   unblendCars() {
     if (!this.blended) return;
     this.blended = false;
-    for (const r of this.racers) {
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
       const v = r.vehicle;
       const c = v?.simPose;
       if (!c || !v.prevPose) continue;
@@ -972,7 +979,10 @@ export class Race {
 
   syncWheels() {
     this.factory.syncWheels();
-    for (const f of this.rivalFactoryList) f.syncWheels();
+    for (let q = 0; q < this.rivalFactoryList.length; q++) {
+      const f = this.rivalFactoryList[q];
+      f.syncWheels();
+    }
     this.lightCars();
     this.contactShadows.sync(this.racers, this.coverOf);
   }
@@ -991,7 +1001,8 @@ export class Race {
     ctx.playerGap = 0;
     ctx.rival = this.player.out ? null : this.player.vehicle;
     const playerProgress = this.player.progress;
-    for (const r of active) {
+    for (let q = 0; q < active.length; q++) {
+      const r = active[q];
       let input;
       if (r.ai) {
         ctx.playerGap = r.isPlayer ? 0 : playerProgress - r.progress;
@@ -1015,9 +1026,11 @@ export class Race {
     const n = active.length;
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) this.collideCars(active[i].vehicle, active[j].vehicle);
     // Props scatter without slowing anyone down; the player earns a little nitro for each.
-    for (const r of active) {
+    for (let q = 0; q < active.length; q++) {
+      const r = active[q];
       const hits = this.props.collide(r.vehicle, this.hits);
-      for (const p of hits) {
+      for (let qq = 0; qq < hits.length; qq++) {
+        const p = hits[qq];
         const big = p.type !== 'cone';
         if (p.type === 'neon' && p.first) this.sparkBurst(p.pos, p.glow);
         if (r.isPlayer) {
@@ -1039,19 +1052,24 @@ export class Race {
   get active() {
     const list = (this._active ??= []);
     list.length = 0;
-    for (const r of this.racers) if (!r.out) list.push(r);
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
+      if (!r.out) list.push(r);
+    }
     return list;
   }
 
   // Slipstream: a car tucked in behind another gets extra pull along its heading.
   applyDraft(active, h) {
     const strength = this.mode.draft;
-    for (const r of active) {
+    for (let q = 0; q < active.length; q++) {
+      const r = active[q];
       r.draft = 0;
       if (!strength || r.vehicle.airborne) continue;
       const v = r.vehicle;
       let best = 0;
-      for (const o of active) {
+      for (let qq = 0; qq < active.length; qq++) {
+        const o = active[qq];
         if (o === r) continue;
         const ahead = this.track.delta(v.proj.s, o.vehicle.proj.s);
         best = Math.max(best, draftFactor(ahead, o.vehicle.proj.d - v.proj.d, v.speed));
@@ -1076,7 +1094,8 @@ export class Race {
   updateProgress() {
     const L = this.track.length;
     const course = this.course;
-    for (const r of this.racers) {
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
       const s = r.vehicle.proj.s;
       if (r.out) {
         r.lastS = s;
@@ -1105,7 +1124,10 @@ export class Race {
     if (this.phase === 'racing') this.topSpeed = Math.max(this.topSpeed, Math.abs(this.player.vehicle.forward) * 3.6);
     const order = this.positions;
     order.length = 0;
-    for (const r of this.racers) order.push(r);
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
+      order.push(r);
+    }
     order.sort(byPosition);
   }
 
@@ -1121,7 +1143,10 @@ export class Race {
   eliminate(r) {
     if (r.out) return;
     let alive = 0;
-    for (const x of this.racers) if (!x.out) alive++;
+    for (let q = 0; q < this.racers.length; q++) {
+      const x = this.racers[q];
+      if (!x.out) alive++;
+    }
     r.out = true;
     r.place = alive;
     const v = r.vehicle;
@@ -1210,7 +1235,8 @@ export class Race {
 
   processEvents() {
     const v = this.player.vehicle;
-    for (const e of v.events) {
+    for (let q = 0; q < v.events.length; q++) {
+      const e = v.events[q];
       switch (e.type) {
         case 'blue':
           raceSfx.nitro();
@@ -1277,7 +1303,10 @@ export class Race {
       }
     }
     v.events.length = 0;
-    for (const r of this.racers) if (!r.isPlayer) r.vehicle.events.length = 0;
+    for (let q = 0; q < this.racers.length; q++) {
+      const r = this.racers[q];
+      if (!r.isPlayer) r.vehicle.events.length = 0;
+    }
   }
 
   // Drift chain events (core/driftChain.js) -> nitro, score, HUD and sound.

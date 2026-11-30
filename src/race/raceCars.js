@@ -534,7 +534,8 @@ export class CarFactory {
 
   // Copies every wheel's world transform into the batch. Call once per frame after the cars move.
   syncWheels() {
-    for (const { mesh, slots } of this.wheelBatches) {
+    for (let b = 0; b < this.wheelBatches.length; b++) {
+      const { mesh, slots } = this.wheelBatches[b];
       for (let i = 0; i < slots.length; i++) {
         slots[i].updateWorldMatrix(true, false);
         mesh.setMatrixAt(i, slots[i].matrixWorld);
@@ -863,7 +864,8 @@ export class CarVisual {
     }
     // Each wheel reaches down to the road under it, within its travel.
     const travel = this.wheelRadius * 0.45;
-    for (const w of this.wheels) {
+    for (let q = 0; q < this.wheels.length; q++) {
+      const w = this.wheels[q];
       const p = pts[w.point];
       const gap = r.y + p.a * sp - p.l * sr - hs[w.point];
       w.wheel.position.y = w.rest - THREE.MathUtils.clamp(gap, 0, travel);
@@ -900,7 +902,8 @@ export class CarVisual {
 
     const steerTarget = v.drifting ? -v.driftDir * 0.5 : this.steerInput ?? 0;
     this.steerVis += (steerTarget - this.steerVis) * Math.min(1, dt * 12);
-    for (const w of this.wheels) {
+    for (let q = 0; q < this.wheels.length; q++) {
+      const w = this.wheels[q];
       // Each axle rolls at its own rate (a bigger rear tyre turns slower).
       w.spin.rotation.z -= (v.forward / (w.radius || this.wheelRadius)) * dt;
       if (w.front) w.wheel.rotation.y = -this.steerVis * 0.45;
@@ -922,7 +925,8 @@ export class CarVisual {
     if (this.head) this.head.emissiveIntensity = headLevel;
 
     const on = v.tier > 0;
-    for (const fl of this.flames) {
+    for (let q = 0; q < this.flames.length; q++) {
+      const fl = this.flames[q];
       fl.visible = on;
       if (on) {
         const flicker = 0.75 + Math.sin(time * 70 + fl.position.z * 9) * 0.15 + Math.random() * 0.2;
