@@ -120,7 +120,8 @@ export class AIDriver {
     // that is what the late-braking mistake is for).
     this.cornerPace = 1 + (0.3 - this.rand() * 1.5) * spread;
     this.lineOffset = (this.rand() * 2 - 1) * P.lineError * L.consistency;
-    if (!this.mistake && this.rand() < P.mistakes * L.mistakes) {
+    // (Never on a narrow trail: there a mistake would only put the car off its edge.)
+    if (!this.mistake && !pr.trail && this.rand() < P.mistakes * L.mistakes) {
       let r = this.rand();
       let kind = 'wide';
       for (const id of ORDER) {
@@ -158,10 +159,12 @@ export class AIDriver {
     if (this.defendT > 0) this.defendT -= dt;
     let closest = null;
     let closestBehind = Infinity;
+    const far = 26 + speed * 0.3; // past this (or 26 m behind) a car does not count
     for (let i = 0; i < cars.length; i++) {
       const o = cars[i].vehicle;
       if (o === v) continue;
       const ahead = track.delta(pr.s, o.proj.s);
+      if (ahead > far || ahead <= -26) continue;
       const lateral = o.proj.d - pr.d;
       // Alongside: give room (the careful more than the aggressive).
       if (Math.abs(ahead) < v.size.halfLength + o.size.halfLength + 0.5 && Math.abs(lateral) < 3.4) {
@@ -176,7 +179,6 @@ export class AIDriver {
         }
         continue;
       }
-      if (ahead > 26 + speed * 0.3) continue;
       if (Math.abs(o.proj.d - target) > gap) continue;
       const slower = o.forward < speed + 0.5;
       // Pass on the side with more room, and stick to that side for the move.
@@ -316,9 +318,9 @@ export class AIDriver {
       const ef = this._ef || (this._ef = {});
       track.frame(pr.s, ef);
       const drift = v.vel.x * ef.rx + v.vel.y * ef.rz; // vel is (x, z)
-      atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.0 && drift * pr.d > 0;
+      atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.3 && drift * pr.d > 0;
     }
-    if (atEdge) this.mistake = null;
+    if (atEdge || onTrail) this.mistake = null;
 
     // Corners: each one gets its own braking point, line and maybe a mistake.
     if (track.delta(this.cornerS, pr.s) > 70) {

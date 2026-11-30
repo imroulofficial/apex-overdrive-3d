@@ -137,6 +137,7 @@ export class Vehicle {
     // Weight transfer: pitch > 0 = load on the nose (braking), roll > 0 = turning left (load on
     // the right-hand wheels). About -1..1 on the reference car.
     this.load = { pitch: 0, roll: 0 };
+    this.loadScale = { phys: null, pitch: 1, roll: 1 };
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector2(); // (x, z)
     // Where the car is on the highway and, on a redwood trail, on the trail. `proj` is the one
@@ -635,8 +636,15 @@ export class Vehicle {
   // (roll), following through the suspension at WEIGHT.rate.
   transfer(ax, ay, dt) {
     const ph = this.phys;
-    const pitch = clamp(-ax / WEIGHT.brakeRef, -0.6, 1.1) * ((ph.cg / ph.wheelbase) / WEIGHT.pitchRef);
-    const roll = clamp(ay / WEIGHT.latRef, -1.2, 1.2) * ((ph.cg / ph.track) / WEIGHT.rollRef);
+    // The car's own pitch and roll scale, worked out once per set of physics (pooled cars change it).
+    const kk = this.loadScale;
+    if (kk.phys !== ph) {
+      kk.phys = ph;
+      kk.pitch = ph.cg / ph.wheelbase / WEIGHT.pitchRef;
+      kk.roll = ph.cg / ph.track / WEIGHT.rollRef;
+    }
+    const pitch = clamp(-ax / WEIGHT.brakeRef, -0.6, 1.1) * kk.pitch;
+    const roll = clamp(ay / WEIGHT.latRef, -1.2, 1.2) * kk.roll;
     const k = Math.min(1, dt * WEIGHT.rate);
     this.load.pitch += (pitch - this.load.pitch) * k;
     this.load.roll += (roll - this.load.roll) * k;
@@ -654,14 +662,15 @@ export class Vehicle {
     const load = this.load;
     if (!this.airborne) {
       // Yaw.
-      const df = this.downforceAt(Math.abs(vF));
-      const auth = Math.min(1, Math.abs(vF) / 8) * (1 - 0.35 * Math.min(1, Math.abs(vF) / P.topSpeed)) * (1 + 0.6 * df);
+      const speed = Math.abs(vF);
+      const df = this.downforceAt(speed);
+      const auth = Math.min(1, speed / 8) * (1 - 0.35 * Math.min(1, speed / P.topSpeed)) * (1 + 0.6 * df);
       // Weight on the nose bites the front tyres in (and lightens the tail); weight on the
       // rear under power washes the front out a little; a hard lean costs some grip.
-      const nose = Math.max(0, load.pitch);
-      const tail = Math.max(0, -load.pitch);
-      const bite = 1 + WEIGHT.turnIn * nose - WEIGHT.squat * tail;
-      const hold = (1 - WEIGHT.tail * nose) * (1 - WEIGHT.roll * load.roll * load.roll) * (1 + df);
+      const pitch = load.pitch;
+      const roll = load.roll;
+      const bite = pitch > 0 ? 1 + WEIGHT.turnIn * pitch : 1 + WEIGHT.squat * pitch;
+      const hold = (pitch > 0 ? 1 - WEIGHT.tail * pitch : 1) * (1 - WEIGHT.roll * roll * roll) * (df ? 1 + df : 1);
       let gripK;
       if (this.drifting) {
         const rel = steer * this.driftDir;

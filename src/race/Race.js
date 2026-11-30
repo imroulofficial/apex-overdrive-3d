@@ -9,7 +9,7 @@ import { SmashProps } from './props.js';
 import { Vehicle, NITRO } from './vehicle.js';
 import { playerParams, rivalParams, rivalDriver } from './grid.js';
 import { DriftChain } from './driftChain.js';
-import { AIDriver } from './ai.js';
+import { AIDriver, PERSONALITIES } from './ai.js';
 import { CarFactory, ContactShadows, FLAME, LIGHTS } from './raceCars.js';
 import { LocalLights, sunShadowLevel } from './carLook.js';
 import { carById } from '../data/cars.js';
@@ -38,6 +38,10 @@ import { collideCars } from './contact.js';
 import { levelProfile } from './difficulty.js';
 import { FixedStep, STEP } from './fixedStep.js';
 import { FrameGovernor } from '../render/frameGovernor.js';
+
+// The autopilot (QA, attract mode): a careful driver with v79's clean lines (no mistakes, no
+// wobble, the same braking point and line every time).
+const AUTOPILOT = { ...PERSONALITIES.careful, id: 'autopilot', mistakes: 0, wobble: 0, lineError: 0, brakeSpread: 0 };
 
 // One race on a track: owns the 3D scene, the cars, the race state machine
 // (intro → countdown → racing → finished) and reports to the HUD every frame. What kind of
@@ -274,6 +278,8 @@ export class Race {
       const def = reverseTrackDef(this.def, this.tracks.forward.length);
       const t = new Track(def);
       t.setPuddles(reversePuddles(this.puddleList, t.length));
+      // The same drawn terrain under the reversed road (the wheels ride on it past the verge).
+      t.coverAt = this.tracks.forward.coverAt;
       this.tracks.reverse = t;
       this.directional.reverse = buildDirectional(t);
       this.scene.add(this.directional.reverse);
@@ -665,7 +671,7 @@ export class Race {
   autopilot(skill = 0.97) {
     // A tidy top-level driver that keeps v79's choices (never the optional trails), so the QA
     // runs (tools/qa/drive.mjs) compare like with like.
-    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill, personality: 'careful', level: { ...levelProfile(1), aggression: 1 } });
+    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill, personality: AUTOPILOT, level: { ...levelProfile(1), aggression: 1 } });
   }
 
   get isPaused() {
