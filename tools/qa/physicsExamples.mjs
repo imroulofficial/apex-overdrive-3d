@@ -56,9 +56,8 @@ for (const [a, b] of [['ag-aurelia', 'mz-monza'], ['rb-ridgeback', 'tm-tempesta'
   collideCars(A, B);
   out.sideSwipe.push({ a, b, aAfter: kmh(A.vel.x * fx + A.vel.y * fz), bAfter: kmh(B.vel.x * fx + B.vel.y * fz), aSide: +(A.vel.x * rx + A.vel.y * rz).toFixed(2), bSide: +(B.vel.x * rx + B.vel.y * rz).toFixed(2) });
 }
-// 3. Off-centre tap on the rear quarter (36 km/h closing, a bit over half a car width off line):
-// the yaw it gives. (The centres must sit within the sum of the half lengths, the quick reject
-// collideCars has kept since v74, so the nose sits 0.35 m into the other car's tail.)
+// 3. Off-centre tap on the rear quarter (36 km/h closing, a bit over half a car width off line,
+// the nose 0.35 m into the other car's tail): the yaw it gives.
 out.offCentre = [];
 for (const [a, b] of [['ag-aurelia', 'mz-monza'], ['rb-ridgeback', 'kz-kestrel'], ['kz-kestrel', 'rb-ridgeback']]) {
   const A = car(a);

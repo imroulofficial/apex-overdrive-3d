@@ -205,7 +205,15 @@ export class Vehicle {
     }
     const dd = along * (fx * pr.rx + fz * pr.rz) + lateral * (rx * pr.rx + rz * pr.rz);
     const y = this.track.heightAt(pr.s + ds, pr.d + dd);
-    return visual ? y + this.track.surfaceOffset(pr.s + ds, pr.d + dd) : y;
+    if (!visual) return y;
+    const shown = y + this.track.surfaceOffset(pr.s + ds, pr.d + dd);
+    // Past the asphalt the drawn terrain can sit above the road bed (Alpine's coarse cells on
+    // a cut slope): the wheels ride on whichever surface is on top.
+    const cover = this.track.coverAt;
+    if (!cover || Math.abs(pr.d + dd) <= this.track.halfWidth) return shown;
+    const c = cover(this.pos.x + fx * along + rx * lateral, this.pos.z + fz * along + rz * lateral);
+    // (Far above is something overhead, such as the hillside over a tunnel mouth: not ground.)
+    return c > shown && c < shown + 1.2 ? c : shown;
   }
 
   // Height of the ground under the car's centre. In a fork or merge zone the highway and the
@@ -430,7 +438,16 @@ export class Vehicle {
       this.onWood = true;
     } else surfaceMix(track.halfWidth, pr.d, this.mix);
     const g = this.ground;
-    for (let i = 0; i < SURFACE_IDS.length; i++) g[SURFACE_IDS[i]] = this.mix[SURFACE_IDS[i]] ?? 0;
+    const mx = this.mix;
+    g.asphalt = mx.asphalt ?? 0;
+    g.gravel = mx.gravel ?? 0;
+    g.grass = mx.grass ?? 0;
+    g.dirt = mx.dirt ?? 0;
+    g.kerb = mx.kerb ?? 0;
+    g.pavement = mx.pavement ?? 0;
+    g.snow = mx.snow ?? 0;
+    g.sand = mx.sand ?? 0;
+    g.wood = mx.wood ?? 0;
     if (this.onWood) {
       g.asphalt = 0;
       g.wood = 1;

@@ -35,6 +35,7 @@ import { SceneCulling } from '../render/culling.js';
 import { RaceQuality } from './quality.js';
 import { unifyProgramStates } from '../render/programStates.js';
 import { collideCars } from './contact.js';
+import { levelProfile } from './difficulty.js';
 import { FixedStep, STEP } from './fixedStep.js';
 import { FrameGovernor } from '../render/frameGovernor.js';
 
@@ -662,7 +663,9 @@ export class Race {
 
   // QA (?debug): let the AI drive the player's car.
   autopilot(skill = 0.97) {
-    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill, personality: 'careful', level: 1 });
+    // A tidy top-level driver that keeps v79's choices (never the optional trails), so the QA
+    // runs (tools/qa/drive.mjs) compare like with like.
+    this.player.ai = new AIDriver(this.player.vehicle, this.track, { aggression: 0.6, skill, personality: 'careful', level: { ...levelProfile(1), aggression: 1 } });
   }
 
   get isPaused() {
@@ -1056,10 +1059,9 @@ export class Race {
   }
 
   // Car-to-car contact between the two bodies as boxes of their real length and width
-  // (race/contact.js): pushed fully apart along the axis that separates them least, a bounce
-  // along that normal (restitution 0.3, equal masses, as before), and a spin from where on
-  // the body the hit lands (a nudge on the rear quarter turns the car; a straight push does
-  // not), so no random jolt.
+  // (race/contact.js): pushed apart along the axis that separates them least (the lighter car
+  // further), a momentum impulse with each car's real mass, and a little spin from where on
+  // the body the hit lands, so no random jolt. A car flying over another drifts clear of it.
   collideCars(a, b) {
     collideCars(a, b);
   }

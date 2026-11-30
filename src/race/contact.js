@@ -29,7 +29,9 @@ function support(x, z, h, hl, hw, dx, dz) {
   let sx = 0;
   let sz = 0;
   let n = 0;
-  for (const [a, l] of CORNERS) {
+  for (let i = 0; i < 4; i++) {
+    const a = CORNERS[i][0];
+    const l = CORNERS[i][1];
     const cx = x + fx * hl * a + rx * hw * l;
     const cz = z + fz * hl * a + rz * hw * l;
     const p = cx * dx + cz * dz;
@@ -159,7 +161,12 @@ export function pointInBox(x, z, bx, bz, bh, bhl, bhw, margin = 0) {
 //   maxPush      the most overlap resolved per step (m), shared by inverse mass
 //   separate     the speed (m/s per metre of overlap, at most `maxSeparate`) two cars still
 //                inside each other drift apart at, so they never stick
-export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.15, maxSpin: 0.5, maxPush: 0.8, separate: 4, maxSeparate: 1.5 };
+//   airClear     how far per step a car in the air over another drifts clear of it (m)
+export const CONTACT = { restitution: 0.18, friction: 0.32, spin: 0.15, maxSpin: 0.5, maxPush: 0.8, separate: 4, maxSeparate: 1.5, airClear: 0.3 };
+// Height gap below which a car in the air above another is eased clear before it lands.
+const AIRBORNE_CLEAR = 3.4;
+// Moment arm of a unit impulse along direction (ux, uz) applied at (rx, rz): rz ux - rx uz.
+const arm = (rx, rz, ux, uz) => rz * ux - rx * uz;
 const clampSpin = (w) => Math.max(-CONTACT.maxSpin, Math.min(CONTACT.maxSpin, w));
 const massOf = (v) => v.mass ?? 1500;
 const inertiaOf = (v) => v.inertia ?? (massOf(v) * (4 * v.size.halfLength ** 2 + 4 * v.size.halfWidth ** 2)) / 12;
@@ -174,11 +181,24 @@ const inertiaOf = (v) => v.inertia ?? (massOf(v) * (4 * v.size.halfLength ** 2 +
 export function collideCars(a, b) {
   const dx0 = b.pos.x - a.pos.x;
   const dz0 = b.pos.z - a.pos.z;
-  const reach = a.size.halfLength + b.size.halfLength;
-  if (dx0 * dx0 + dz0 * dz0 > reach * reach || Math.abs(a.pos.y - b.pos.y) > 1.8) return;
+  // Quick reject on the boxes' circumscribed circles (corner to corner counts too).
+  const reach = Math.hypot(a.size.halfLength, a.size.halfWidth) + Math.hypot(b.size.halfLength, b.size.halfWidth);
+  const dy = Math.abs(a.pos.y - b.pos.y);
+  if (dx0 * dx0 + dz0 * dz0 > reach * reach || dy > AIRBORNE_CLEAR) return;
   const c = boxContact(a.pos.x, a.pos.z, a.heading, a.size.halfLength, a.size.halfWidth, b.pos.x, b.pos.z, b.heading, b.size.halfLength, b.size.halfWidth);
   if (!c) return;
   const { nx, nz, px, pz, depth } = c;
+  if (dy > 1.8) {
+    // One car flying over the other (a jump): no hit at this height, but the one in the air
+    // drifts clear sideways as it comes down, so it lands beside the other car, not inside it.
+    const top = a.pos.y > b.pos.y ? a : b;
+    if (!top.airborne) return;
+    const sign = top === a ? -1 : 1;
+    const step = Math.min(depth, CONTACT.airClear);
+    top.pos.x += nx * step * sign;
+    top.pos.z += nz * step * sign;
+    return;
+  }
   const ma = massOf(a);
   const mb = massOf(b);
   const ia = 1 / ma;
@@ -215,8 +235,6 @@ export function collideCars(a, b) {
   }
   const Ia = inertiaOf(a);
   const Ib = inertiaOf(b);
-  // Moment arm of a unit impulse along direction (ux, uz): rz ux - rx uz.
-  const arm = (rx, rz, ux, uz) => rz * ux - rx * uz;
   const an = arm(rax, raz, nx, nz);
   const bn = arm(rbx, rbz, nx, nz);
   const kn = ia + ib + (an * an) / Ia + (bn * bn) / Ib;

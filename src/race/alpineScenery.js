@@ -287,7 +287,25 @@ function buildTerrain(track, def, quality, material) {
     const h = heights[i] * (1 - u) * (1 - v) + heights[i + 1] * u * (1 - v) + heights[i + nx] * (1 - u) * v + heights[i + nx + 1] * u * v;
     return { h, road: dist[i], steep: 1 - normals[i * 3 + 1] };
   };
-  return { meshes, sample, natural, gorge: null };
+  // The height of the terrain exactly as drawn (the same two triangles per cell as the mesh,
+  // split along the (k+1, j)-(k, j+1) diagonal). Off the grid: no terrain (-Infinity).
+  const surfaceAt = (x, z) => {
+    const fx = (x - x0) / cx;
+    const fz = (z - z0) / cz;
+    if (fx < 0 || fz < 0 || fx >= nx - 1 || fz >= nz - 1) return -Infinity;
+    const k = Math.floor(fx);
+    const j = Math.floor(fz);
+    const u = fx - k;
+    const v = fz - j;
+    const i = j * nx + k;
+    if (u + v <= 1) return heights[i] + u * (heights[i + 1] - heights[i]) + v * (heights[i + nx] - heights[i]);
+    const h11 = heights[i + nx + 1];
+    return h11 + (1 - u) * (heights[i + nx] - h11) + (1 - v) * (heights[i + 1] - h11);
+  };
+  // The cars' wheels sit on it where it rises over the verge between the road edge and the
+  // wall (a coarse cell can lift a triangle above the flat road bed there; vehicle.js).
+  track.coverAt = surfaceAt;
+  return { meshes, sample, surfaceAt, natural, gorge: null };
 }
 
 // ---------------------------------------------------------------------------

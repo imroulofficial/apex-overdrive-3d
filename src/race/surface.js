@@ -145,26 +145,47 @@ export function deckMix(out = {}) {
 // (data/carPhysics.js TYRES) scales how much of each loose surface's loss the car suffers:
 // coefficient 1 - (1 - c) x loose, rolling drag x loose. Without a tyre (or loose 1) this is
 // the v79 blend.
-const BLENDED = ['grip', 'driftGrip', 'top', 'drag', 'steer', 'jitter'];
 export function blendSurface(mix, out = {}, tyre = null) {
   const loose = tyre?.loose ?? 1;
-  for (const k of BLENDED) out[k] = 0;
-  for (const id of SURFACE_IDS) {
+  // Plain locals and named fields (no keyed loops): this runs for every car every step.
+  let grip = 0;
+  let driftGrip = 0;
+  let top = 0;
+  let drag = 0;
+  let steer = 0;
+  let jitter = 0;
+  for (let i = 0; i < SURFACE_IDS.length; i++) {
+    const id = SURFACE_IDS[i];
     const m = mix[id];
     if (!m) continue;
     const S = SURFACES[id];
     const kk = LOOSE[id] ? loose : 1;
-    for (const k of BLENDED) {
-      const c = S[k];
-      out[k] += m * (k === 'drag' ? c * kk : k === 'jitter' ? c : 1 - (1 - c) * kk);
-    }
+    grip += m * (1 - (1 - S.grip) * kk);
+    driftGrip += m * (1 - (1 - S.driftGrip) * kk);
+    top += m * (1 - (1 - S.top) * kk);
+    drag += m * S.drag * kk;
+    steer += m * (1 - (1 - S.steer) * kk);
+    jitter += m * S.jitter;
   }
+  out.grip = grip;
+  out.driftGrip = driftGrip;
+  out.top = top;
+  out.drag = drag;
+  out.steer = steer;
+  out.jitter = jitter;
   return out;
 }
 
 // The surface with the largest share (for effects and the HUD).
 export function dominantSurface(mix) {
   let best = 'asphalt';
-  for (const k of SURFACE_IDS) if ((mix[k] ?? 0) > (mix[best] ?? 0)) best = k;
+  let top = mix.asphalt ?? 0;
+  for (let i = 0; i < SURFACE_IDS.length; i++) {
+    const m = mix[SURFACE_IDS[i]] ?? 0;
+    if (m > top) {
+      top = m;
+      best = SURFACE_IDS[i];
+    }
+  }
   return best;
 }

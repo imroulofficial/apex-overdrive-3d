@@ -377,10 +377,18 @@ export class SmashProps {
   collide(car, hits) {
     hits.length = 0;
     const { halfLength, halfWidth } = car.size;
-    for (const p of this.items) {
+    const items = this.items;
+    const cx = car.pos.x;
+    const cz = car.pos.z;
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i];
       if (p.state === 'broken') continue;
       // By distance, not lap position: a car on a trail runs beside the highway's props.
-      if (p.pos.distanceToSquared(car.pos) > 64) continue;
+      // (One axis at a time: almost every prop is far away on the first.)
+      const dx = p.pos.x - cx;
+      if (dx > 8 || dx < -8) continue;
+      const dz = p.pos.z - cz;
+      if (dz > 8 || dz < -8 || dx * dx + dz * dz + (p.pos.y - car.pos.y) ** 2 > 64) continue;
       if (p.pos.y > car.pos.y + 1.6 || p.pos.y < car.pos.y - 1.5) continue;
       let hit = null;
       if (p.half && p.state === 'idle') {

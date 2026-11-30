@@ -162,6 +162,36 @@ test('an off-centre hit turns a car a little; a side-swipe slows both; cars neve
   assert.ok(o.a.speed < 2 && o.b.speed < 2, 'no launch out of an overlap');
 });
 
+test('a car coming down from a jump over another lands beside it, not inside it', () => {
+  const { a, b } = pair('tm-tempesta', 'sv-stallion');
+  const h = a.heading;
+  const rx = Math.sin(h);
+  const rz = Math.cos(h);
+  // A in the air 3 m above B, half a car width to the side, falling 6 m/s.
+  a.pos.x = b.pos.x + rx * 1.0;
+  a.pos.z = b.pos.z + rz * 1.0;
+  a.pos.y = b.pos.y + 3.2;
+  a.airborne = true;
+  let worst = 0;
+  for (let i = 0; i < 40 && a.pos.y > b.pos.y; i++) {
+    a.pos.y -= 6 * DT;
+    collideCars(a, b);
+    if (Math.abs(a.pos.y - b.pos.y) < 1.8) {
+      const c = boxContact(a.pos.x, a.pos.z, a.heading, a.size.halfLength, a.size.halfWidth, b.pos.x, b.pos.z, b.heading, b.size.halfLength, b.size.halfWidth);
+      worst = Math.max(worst, c?.depth ?? 0);
+    }
+  }
+  assert.ok(worst < 0.2, `landed ${worst.toFixed(2)} m inside the other car`);
+  // A grounded car on a road above another (a fork zone) is left alone.
+  const g = pair('tm-tempesta', 'sv-stallion');
+  g.a.pos.x = g.b.pos.x + rx;
+  g.a.pos.z = g.b.pos.z + rz;
+  g.a.pos.y = g.b.pos.y + 2.5;
+  const x0 = g.a.pos.x;
+  collideCars(g.a, g.b);
+  assert.equal(g.a.pos.x, x0);
+});
+
 // ---- Weight transfer ----
 
 test('braking loads the nose (sharper turn-in), power squats the tail, cornering rolls the body; a soft SUV moves more than the open-wheeler', () => {

@@ -49,6 +49,13 @@ export const SET_WEIGHT = 0.1;
 // the later bosses already have the edge in a straight line and need less of it in the corners.
 export const BOSS_STEP = { 'emerald-coast': 0.23, 'alpine-summit': -0.38, 'neon-city': -0.32 };
 
+// A few stages are much harder than their place in the chapter says (a 30 s sprint from the
+// back of the grid, a field of the chapter's fastest cars): their level is moved by this much
+// so every stage stays winnable (tools/qa/raceSim.mjs: the average bot wins at least ~20% of
+// every stage, the good bot at least ~50%).
+export const STAGE_OFFSET = {};
+export const MIN_LEVEL = -0.4;
+
 // 0..1 along the career: stage index over the last index.
 export function stageProgress(stage, total = 60) {
   if (!stage || !Number.isFinite(stage.index)) return 0.5;
@@ -64,12 +71,16 @@ export function stageLevel(stage, setDifficulty = 0.5, { boss = false, total = 6
     base = lerp(range[0], range[1], t);
   } else base = stageProgress(stage, total) ** LEVEL_CURVE;
   const step = boss ? BOSS_STEP[stage?.chapterId] ?? 0 : 0;
-  return clamp01(base + (setDifficulty - 0.5) * SET_WEIGHT + step);
+  const off = STAGE_OFFSET[stage?.stageId] ?? 0;
+  const level = clamp01(base + (setDifficulty - 0.5) * SET_WEIGHT + step);
+  // A stage's own offset may take it below the first race's level (the same lines carried on:
+  // a little slower, a little sloppier), down to MIN_LEVEL.
+  return Math.max(MIN_LEVEL, Math.min(1, level + off));
 }
 
 // The driving numbers for a level.
 export function levelProfile(level) {
-  const t = clamp01(level);
+  const t = Math.max(MIN_LEVEL, Math.min(1, level));
   const out = { level: t };
   for (const [k, [a, b]] of Object.entries(LEVEL_RANGE)) out[k] = lerp(a, b, t);
   return out;

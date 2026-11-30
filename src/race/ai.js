@@ -71,6 +71,8 @@ export class AIDriver {
     this.persona = typeof personality === 'string' ? PERSONALITIES[personality] ?? personalityFor(aggression) : personality ?? personalityFor(aggression);
     this.level = typeof level === 'number' ? levelProfile(level) : level;
     this.aggression = clamp(aggression * this.level.aggression, 0, 1);
+    // The driver's own boldness, whatever the stage: who swerves round the props (as in v79).
+    this.nature = aggression;
     // How fast this driver's nitro bar fills (the race sets the car's passive rate to it).
     this.nitroRate = this.level.nitroRate ?? 3.2;
     this.input = { steer: 0, throttle: 1, brake: false, brakePressed: false, nitroTaps: [] };
@@ -296,7 +298,7 @@ export class AIDriver {
     }
 
     // Swerve around props unless we enjoy smashing them.
-    if (this.aggression < 0.7 && ctx.props && !onTrail) {
+    if (this.nature < 0.7 && ctx.props && !onTrail) {
       const items = ctx.props.items;
       for (let i = 0; i < items.length; i++) {
         const p = items[i];
