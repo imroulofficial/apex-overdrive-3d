@@ -29,6 +29,9 @@ export class Track {
     this.def = def;
     this.halfWidth = def.width / 2;
     this.shoulder = VERGE; // gravel shoulder + grass verge beyond the edge line, still drivable
+    // The rendered terrain's height at (x, z), where a biome's terrain mesh can rise over the
+    // verge (alpineScenery.js sets it; null elsewhere). Only the cars' visual ground reads it.
+    this.coverAt = null;
     this.fenceOffset = this.halfWidth + this.shoulder + 0.4;
     this.carHalfWidth = 1.0;
     this.wallLimit = this.halfWidth + this.shoulder - this.carHalfWidth;

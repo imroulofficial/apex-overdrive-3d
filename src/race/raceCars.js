@@ -534,7 +534,8 @@ export class CarFactory {
 
   // Copies every wheel's world transform into the batch. Call once per frame after the cars move.
   syncWheels() {
-    for (const { mesh, slots } of this.wheelBatches) {
+    for (let b = 0; b < this.wheelBatches.length; b++) {
+      const { mesh, slots } = this.wheelBatches[b];
       for (let i = 0; i < slots.length; i++) {
         slots[i].updateWorldMatrix(true, false);
         mesh.setMatrixAt(i, slots[i].matrixWorld);
@@ -759,6 +760,10 @@ export const FLAME = { hdr: 1 };
 
 // Head and tail lights on track: race/Race.js switches them on for dusk, night, fog, rain and
 // snow (the weather's sun intensity), like every driver would.
+// Body motion per unit of weight transfer (radians), times the car's suspension softness
+// (data/carPhysics.js `soft`), and the most it shows.
+export const LEAN = { roll: 0.11, pitch: 0.04, maxRoll: 0.09, maxDive: 0.055, maxSquat: 0.035 };
+
 export const LIGHTS = { on: false };
 
 // Damped spring toward `target` (moving at `rate`) over step h, integrated implicitly so stiff
@@ -859,7 +864,8 @@ export class CarVisual {
     }
     // Each wheel reaches down to the road under it, within its travel.
     const travel = this.wheelRadius * 0.45;
-    for (const w of this.wheels) {
+    for (let q = 0; q < this.wheels.length; q++) {
+      const w = this.wheels[q];
       const p = pts[w.point];
       const gap = r.y + p.a * sp - p.l * sr - hs[w.point];
       w.wheel.position.y = w.rest - THREE.MathUtils.clamp(gap, 0, travel);
@@ -875,18 +881,29 @@ export class CarVisual {
       this.root.rotation.set(0, v.heading, v.pitch);
     }
 
-    // Body lean into the turn and squat under acceleration.
-    const lat = v.airborne ? 0 : v.yawRate * Math.max(0, v.forward);
-    const targetRoll = THREE.MathUtils.clamp(lat * 0.0028, -0.07, 0.07);
-    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 6);
-    const accel = (v.forward - this.lastForward) / Math.max(dt, 1e-3);
-    this.lastForward = v.forward;
-    this.squat += (THREE.MathUtils.clamp(accel * 0.0025, -0.04, 0.035) - this.squat) * Math.min(1, dt * 5);
+    // Body lean into the turn, dive under braking and squat under power: the vehicle's own
+    // weight transfer (vehicle.js transfer), so a tall, soft SUV leans and pitches the most and
+    // the stiff, low open-wheeler barely moves. (A body without load data leans as before.)
+    if (v.load) {
+      const soft = v.phys?.soft ?? 1;
+      const targetRoll = v.airborne ? 0 : THREE.MathUtils.clamp(v.load.roll * LEAN.roll * soft, -LEAN.maxRoll, LEAN.maxRoll);
+      this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
+      const targetPitch = THREE.MathUtils.clamp(-v.load.pitch * LEAN.pitch * soft, -LEAN.maxDive, LEAN.maxSquat);
+      this.squat += (targetPitch - this.squat) * Math.min(1, dt * 8);
+    } else {
+      const lat = v.airborne ? 0 : v.yawRate * Math.max(0, v.forward);
+      const targetRoll = THREE.MathUtils.clamp(lat * 0.0028, -0.07, 0.07);
+      this.roll += (targetRoll - this.roll) * Math.min(1, dt * 6);
+      const accel = (v.forward - this.lastForward) / Math.max(dt, 1e-3);
+      this.lastForward = v.forward;
+      this.squat += (THREE.MathUtils.clamp(accel * 0.0025, -0.04, 0.035) - this.squat) * Math.min(1, dt * 5);
+    }
     this.body.rotation.set(this.roll, 0, this.squat);
 
     const steerTarget = v.drifting ? -v.driftDir * 0.5 : this.steerInput ?? 0;
     this.steerVis += (steerTarget - this.steerVis) * Math.min(1, dt * 12);
-    for (const w of this.wheels) {
+    for (let q = 0; q < this.wheels.length; q++) {
+      const w = this.wheels[q];
       // Each axle rolls at its own rate (a bigger rear tyre turns slower).
       w.spin.rotation.z -= (v.forward / (w.radius || this.wheelRadius)) * dt;
       if (w.front) w.wheel.rotation.y = -this.steerVis * 0.45;
@@ -908,7 +925,8 @@ export class CarVisual {
     if (this.head) this.head.emissiveIntensity = headLevel;
 
     const on = v.tier > 0;
-    for (const fl of this.flames) {
+    for (let q = 0; q < this.flames.length; q++) {
+      const fl = this.flames[q];
       fl.visible = on;
       if (on) {
         const flicker = 0.75 + Math.sin(time * 70 + fl.position.z * 9) * 0.15 + Math.random() * 0.2;

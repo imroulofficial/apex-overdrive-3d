@@ -370,6 +370,7 @@
             const kind = gap > 0.15 ? 'wheelFloat' : gap < -0.15 ? 'wheelSink' : null;
             const fine = gap > 0.05 ? 'wheelFloat5' : gap < -0.05 ? 'wheelSink5' : null;
             if (fine) inc(S, `${fine}:${zone}`);
+            if (fine && (zone === 'verge' || zone === 'kerb')) this.near(`${fine}:${zone}`, r, { m: +gap.toFixed(2), mesh: hit.tag });
             if (kind) {
               inc(S, `${kind}:${zone}`);
               inc(S, `${kind}@${hit.tag}`);

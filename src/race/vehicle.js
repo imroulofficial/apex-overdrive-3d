@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { surfaceMix, blendSurface, dominantSurface, trailMix, deckMix, ICE } from './surface.js';
+import { surfaceMix, blendSurface, dominantSurface, trailMix, deckMix, roadsideMix, ICE, LOOSE, WET_SLICK, SURFACE_IDS } from './surface.js';
+import { DEFAULT_PHYSICS, TYRES, physicsFor } from '../data/carPhysics.js';
 import { proximityFactor, PROXIMITY } from './modes/rules.js';
 import { TRAIL, Trail } from './trails.js';
 import { wetGrip, PUDDLE } from '../data/weather.js';
@@ -36,6 +37,34 @@ export const PERFECT = {
   nitro: 8,
 };
 
+// Real elements on the arcade core (versionCode 80, data/carPhysics.js). None of them changes
+// what the garage stats give on clean dry asphalt at full throttle or full brake:
+//   AERO    air drag 0.5 rho CdA v^2 / mass. The engine curve already ends at the car's top
+//           speed, so with the throttle open the engine covers the drag exactly; lift off and
+//           the air slows the car with the square of its speed (a light, draggy Tempesta
+//           most). The two aero cars gain grip and steering bite with the square of their
+//           speed (`downforce` at 250 km/h).
+//   WEIGHT  load transfer from the car's own acceleration, its centre of gravity and its
+//           wheelbase / track: braking moves weight onto the nose (sharper turn-in, a lighter
+//           tail), accelerating squats it onto the rear, cornering rolls it outward (a little
+//           less grip the harder it leans). The body shows the same numbers (raceCars.js).
+//   TYRES   loose surfaces cost each tyre type more or less grip (surface.js blendSurface),
+//           water on the road more or less (TYRES.wet), braking on a loose surface less bite.
+// Mass itself is in the car-to-car contact (contact.js): momentum, not equal shares.
+export const AERO = { rho: 1.2, ref: 69.4, maxDownforce: 1.35 }; // ref: 250 km/h in m/s
+export const WEIGHT = {
+  brakeRef: 28, // m/s^2 of full braking = a pitch load of 1 on the reference car
+  latRef: 60, // m/s^2 of cornering = a roll load of 1 on the reference car
+  pitchRef: 0.5 / 2.7, // cg / wheelbase of the reference car
+  rollRef: 0.5 / 1.6, // cg / track of the reference car
+  rate: 7, // 1/s: how fast the load (and the body) follows (suspension)
+  turnIn: 0.12, // steering bite per unit of nose load (braking)
+  squat: 0.05, // steering lost per unit of tail load (accelerating)
+  tail: 0.06, // lateral grip lost per unit of nose load (the tail goes light)
+  roll: 0.05, // lateral grip lost per unit of roll load, squared
+};
+export const ROLLING = { coast: 1.45, rolling: 0.3 }; // engine braking + tyre rolling, m/s^2
+
 // Car stats (0-100, the four garage bars) -> physics. Lateral grip follows handling.
 // `feel` (data/cars.js) gives each car its character on top of the numbers:
 //   weight  heavier: slower turn-in and launch, but it carries speed (less rolling drag off
@@ -61,6 +90,19 @@ export function statsToParams({ speed, accel, handling, nitro }, feel = DEFAULT_
     nitroTime: 0.8 + nitro / 200,
     nitroPower: 0.85 + nitro / 300,
   };
+}
+
+// The params for car `car` (data/cars.js) with `stats`: the stats as always, plus its physical
+// data (mass, weight, tyres, aero). Every racer, player or rival, is built this way.
+export function carParams(stats, car) {
+  return withPhysics(statsToParams(stats, car?.feel), car?.id);
+}
+
+export function withPhysics(params, carId) {
+  const phys = physicsFor(carId);
+  params.phys = phys;
+  params.tyre = TYRES[phys.tyre] ?? TYRES.touring;
+  return params;
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -89,8 +131,13 @@ export class Vehicle {
     this.params = params;
     this.passiveNitro = passiveNitro;
     this.skills = skills;
-    this.mix = {};
+    this.mix = {}; // surface shares as the effects read them (asphalt, gravel, grass, dirt)
+    this.ground = {}; // the same with kerbs, pavement, snow and planks (physics)
     this.surf = {};
+    // Weight transfer: pitch > 0 = load on the nose (braking), roll > 0 = turning left (load on
+    // the right-hand wheels). About -1..1 on the reference car.
+    this.load = { pitch: 0, roll: 0 };
+    this.loadScale = { phys: null, pitch: 1, roll: 1 };
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector2(); // (x, z)
     // Where the car is on the highway and, on a redwood trail, on the trail. `proj` is the one
@@ -159,7 +206,15 @@ export class Vehicle {
     }
     const dd = along * (fx * pr.rx + fz * pr.rz) + lateral * (rx * pr.rx + rz * pr.rz);
     const y = this.track.heightAt(pr.s + ds, pr.d + dd);
-    return visual ? y + this.track.surfaceOffset(pr.s + ds, pr.d + dd) : y;
+    if (!visual) return y;
+    const shown = y + this.track.surfaceOffset(pr.s + ds, pr.d + dd);
+    // Past the asphalt the drawn terrain can sit above the road bed (Alpine's coarse cells on
+    // a cut slope): the wheels ride on whichever surface is on top.
+    const cover = this.track.coverAt;
+    if (!cover || Math.abs(pr.d + dd) <= this.track.halfWidth) return shown;
+    const c = cover(this.pos.x + fx * along + rx * lateral, this.pos.z + fz * along + rz * lateral);
+    // (Far above is something overhead, such as the hillside over a tunnel mouth: not ground.)
+    return c > shown && c < shown + 1.2 ? c : shown;
   }
 
   // Height of the ground under the car's centre. In a fork or merge zone the highway and the
@@ -238,8 +293,12 @@ export class Vehicle {
     if (this.trail) this.trailHint = f.i;
     this.puddle = 0;
     this.onWood = false;
+    this.load.pitch = 0;
+    this.load.roll = 0;
+    this.contact = 0; // the hardest knock from another car since the driver last looked
     this.locate();
     this.updateSurface();
+    this.gripFeel = this.surf.grip;
     this.events.length = 0;
   }
 
@@ -335,6 +394,39 @@ export class Vehicle {
     return this.vel.length();
   }
 
+  get phys() {
+    return this.params.phys ?? DEFAULT_PHYSICS;
+  }
+
+  get mass() {
+    return this.phys.mass;
+  }
+
+  // Yaw inertia of a box of the car's footprint (kg m^2).
+  get inertia() {
+    const { halfLength, halfWidth } = this.size;
+    return (this.mass * (4 * halfLength * halfLength + 4 * halfWidth * halfWidth)) / 12;
+  }
+
+  // Air drag deceleration at speed v (m/s^2).
+  dragAt(v) {
+    return (0.5 * AERO.rho * this.phys.cdA * v * v) / this.mass;
+  }
+
+  // How fast a driver can take a corner the track's profile rates at `profile` m/s in this
+  // car right now: slower on less grip (sqrt: lateral grip ~ v^2 / r), faster with downforce.
+  cornerScale(profile) {
+    return Math.sqrt(Math.min(1.25, (this.gripFeel ?? 1) * (1 + this.downforceAt(profile))));
+  }
+
+  // Downforce grip gain at speed v (0 = none).
+  downforceAt(v) {
+    const df = this.phys.downforce;
+    if (!df) return 0;
+    const q = v / AERO.ref;
+    return Math.min(df * AERO.maxDownforce, df * q * q);
+  }
+
   // Surface under the tyres, then the weather on top: a wet road loses grip, dirt turns to mud,
   // standing water in a puddle drags and slides.
   updateSurface() {
@@ -346,18 +438,53 @@ export class Vehicle {
       deckMix(this.mix);
       this.onWood = true;
     } else surfaceMix(track.halfWidth, pr.d, this.mix);
-    const S = blendSurface(this.mix, this.surf);
+    const g = this.ground;
+    const mx = this.mix;
+    g.asphalt = mx.asphalt ?? 0;
+    g.gravel = mx.gravel ?? 0;
+    g.grass = mx.grass ?? 0;
+    g.dirt = mx.dirt ?? 0;
+    g.kerb = mx.kerb ?? 0;
+    g.pavement = mx.pavement ?? 0;
+    g.snow = mx.snow ?? 0;
+    g.sand = mx.sand ?? 0;
+    g.wood = mx.wood ?? 0;
+    if (this.onWood) {
+      g.asphalt = 0;
+      g.wood = 1;
+    } else if (!pr.trail) roadsideMix(track, pr.s, pr.d, g);
+    const tyre = this.params.tyre ?? null;
+    const S = blendSurface(g, this.surf, tyre);
     this.surface = this.onWood ? 'wood' : dominantSurface(this.mix);
+    this.groundSurface = dominantSurface(g);
     this.puddle = 0;
     if (track.wet > 0) {
-      const m = this.mix;
+      const m = g;
       const wg = wetGrip(track.wet);
+      const tw = tyre?.wet ?? 1;
       const loose = 1 - 0.08 * track.wet;
-      const k = m.asphalt * wg.grip + m.dirt * wg.mud + (m.gravel + m.grass) * loose;
+      // Water on the firm surfaces (asphalt, kerbs, pavement, planks), mud on the dirt.
+      let k = m.dirt * (1 - (1 - wg.mud) * tw);
+      let kd = k;
+      let firm = 0;
+      for (let i = 0; i < SURFACE_IDS.length; i++) {
+        const id = SURFACE_IDS[i];
+        const share = m[id];
+        if (!share || id === 'dirt') continue;
+        if (LOOSE[id]) {
+          k += share * loose;
+          kd += share * loose;
+        } else {
+          const slick = (WET_SLICK[id] ?? 1) * tw;
+          k += share * (1 - (1 - wg.grip) * slick);
+          kd += share * (1 - (1 - wg.driftGrip) * slick);
+          firm += share;
+        }
+      }
       S.grip *= k;
-      S.driftGrip *= m.asphalt * wg.driftGrip + m.dirt * wg.mud + (m.gravel + m.grass) * loose;
+      S.driftGrip *= kd;
       S.steer *= wg.steer;
-      if (!pr.trail && !this.onWood && m.asphalt > 0.5) {
+      if (!pr.trail && !this.onWood && firm > 0.5) {
         const p = track.puddleAt(pr.s, pr.d);
         if (p > 0.1) {
           this.puddle = p;
@@ -370,7 +497,7 @@ export class Vehicle {
     }
     // Black ice on the tarmac.
     if (!pr.trail && !this.onWood && track.iceLevel > 0) {
-      const ice = track.iceAt(pr.s) * this.mix.asphalt;
+      const ice = track.iceAt(pr.s) * (this.ground.asphalt + this.ground.kerb);
       if (ice > 0) {
         S.grip *= 1 + (ICE.grip - 1) * ice;
         S.driftGrip *= 1 + (ICE.driftGrip - 1) * ice;
@@ -504,52 +631,57 @@ export class Vehicle {
     this.driftScore = 0;
   }
 
+  // Load transfer from the longitudinal acceleration `ax` (m/s^2, + forward) and the lateral
+  // one `ay` (+ = turning left): how much weight moves onto the nose (pitch) and across
+  // (roll), following through the suspension at WEIGHT.rate.
+  transfer(ax, ay, dt) {
+    const ph = this.phys;
+    // The car's own pitch and roll scale, worked out once per set of physics (pooled cars change it).
+    const kk = this.loadScale;
+    if (kk.phys !== ph) {
+      kk.phys = ph;
+      kk.pitch = ph.cg / ph.wheelbase / WEIGHT.pitchRef;
+      kk.roll = ph.cg / ph.track / WEIGHT.rollRef;
+    }
+    const pitch = clamp(-ax / WEIGHT.brakeRef, -0.6, 1.1) * kk.pitch;
+    const roll = clamp(ay / WEIGHT.latRef, -1.2, 1.2) * kk.roll;
+    const k = Math.min(1, dt * WEIGHT.rate);
+    this.load.pitch += (pitch - this.load.pitch) * k;
+    this.load.roll += (roll - this.load.roll) * k;
+  }
+
   // input: { steer -1..1 (right +), throttle 0..1, brake 0..1 or bool, brakePressed bool, nitroTaps [] }
-  step(dt, input, time) {
+  // One step of steering, engine, brakes and grip (on the ground) or air control (flying):
+  // the new heading, velocity, slip and load. `vF` is the forward speed at the step's start.
+  drive(dt, input, time, pr, steer, brake, vF) {
     const P = this.params;
     const track = this.track;
-    let pr = this.locate();
-    this.updateSurface();
     const S = this.surf;
-    if (this.perfectT > 0) this.perfectT = Math.max(0, this.perfectT - dt);
-
-    for (const t of input.nitroTaps) this.tapNitro(t);
-    if (this.boostT > 0) {
-      this.boostT -= dt;
-      if (this.boostT <= 0) {
-        this.boostT = 0;
-        this.tier = 0;
-        this.canPulse = false;
-      }
-    }
-    this.addNitro(this.passiveNitro * dt);
-
-    let fx = Math.cos(this.heading);
-    let fz = -Math.sin(this.heading);
-    let vF = this.vel.x * fx + this.vel.y * fz;
-    const steer = input.steer;
-    // Analog brake (touch pedals) or a bool (keys, AI, the drift button).
-    const brake = input.brake === true ? 1 : +input.brake || 0;
-    this.brake = brake;
-
-    if (!this.airborne && !this.drifting && input.brakePressed && Math.abs(steer) > 0.25 && vF > 14) {
-      this.startDrift(Math.sign(steer));
-    }
-
+    let fx;
+    let fz;
+    const load = this.load;
     if (!this.airborne) {
       // Yaw.
-      const auth = Math.min(1, Math.abs(vF) / 8) * (1 - 0.35 * Math.min(1, Math.abs(vF) / P.topSpeed));
+      const speed = Math.abs(vF);
+      const df = this.downforceAt(speed);
+      const auth = Math.min(1, speed / 8) * (1 - 0.35 * Math.min(1, speed / P.topSpeed)) * (1 + 0.6 * df);
+      // Weight on the nose bites the front tyres in (and lightens the tail); weight on the
+      // rear under power washes the front out a little; a hard lean costs some grip.
+      const pitch = load.pitch;
+      const roll = load.roll;
+      const bite = pitch > 0 ? 1 + WEIGHT.turnIn * pitch : 1 + WEIGHT.squat * pitch;
+      const hold = (pitch > 0 ? 1 - WEIGHT.tail * pitch : 1) * (1 - WEIGHT.roll * roll * roll) * (df ? 1 + df : 1);
       let gripK;
       if (this.drifting) {
         const rel = steer * this.driftDir;
         const target = -this.driftDir * P.driftRate * (0.72 + 0.45 * rel) * (1 + 0.12 * brake);
         this.yawRate += (target - this.yawRate) * Math.min(1, dt * 6);
         if (Math.abs(this.slip) > 0.95) this.yawRate *= 0.85;
-        gripK = P.driftGrip * S.driftGrip;
+        gripK = P.driftGrip * S.driftGrip * (1 + 0.5 * df);
       } else {
-        const target = -steer * P.steerRate * S.steer * auth * Math.sign(vF || 1);
+        const target = -steer * P.steerRate * S.steer * auth * bite * Math.sign(vF || 1);
         this.yawRate += (target - this.yawRate) * Math.min(1, dt * (P.yawResponse ?? 10));
-        gripK = P.grip * S.grip;
+        gripK = P.grip * S.grip * hold;
       }
       // Loose surfaces tug the car about a little.
       if (S.jitter > 0) this.yawRate += Math.sin(time * 17.3 + this.pos.x * 0.7) * Math.sin(time * 6.1 + this.pos.z) * S.jitter * Math.min(1, Math.abs(vF) / 30) * dt * 6;
@@ -571,13 +703,23 @@ export class Vehicle {
       if (this.tier > 0) a += (this.tier === 2 ? NITRO.pulseAccel : NITRO.blueAccel) * P.nitroPower;
       if (this.perfectT > 0) a += PERFECT.accel;
       a -= S.drag * Math.max(0, vF) * (P.momentum ?? 1); // rolling resistance off the asphalt
+      // Air drag, which the open throttle covers (the stats' acceleration and top speed are
+      // what is left over); lifting off, the air slows the car.
+      const drag = this.dragAt(vF) * Math.sign(vF);
+      a -= drag * (1 - Math.min(1, throttle));
       this.braking = false;
       if (brake > 0 && !this.drifting) {
         this.braking = vF > 0.5;
-        // Brake force follows the pedal; reversing needs it held past halfway.
-        a -= vF > 0.5 ? 28 * brake : brake > 0.5 ? 8 : 0; // brake, then reverse slowly
+        // Brake force follows the pedal; reversing needs it held past halfway. Loose ground
+        // gives the tyres less to bite on.
+        // The air helps (the brakes then do the rest), so full braking on dry asphalt stops the
+        // car exactly as before.
+        const bite = 1 - (1 - Math.min(1, S.grip)) * 0.5;
+        if (vF > 0.5) a += drag * (1 - Math.min(1, throttle)) - Math.max(28 * brake * bite, drag);
+        else a -= brake > 0.5 ? 8 : 0; // brake, then reverse slowly
       }
-      if (throttle === 0 && !brake) a -= Math.sign(vF) * 2;
+      // Off the pedals: engine braking and tyre rolling resistance (the air is above).
+      if (throttle === 0 && !brake) a -= Math.sign(vF) * (ROLLING.coast + ROLLING.rolling);
       if (this.drifting && brake) a -= 3 * brake; // handbrake drag
       vF += a * dt;
       if (vF < -10) vF = -10;
@@ -597,6 +739,7 @@ export class Vehicle {
       this.vel.set(vF * fx + vR * rx, vF * fz + vR * rz);
       this.slip = mag > 3 ? Math.atan2(vR, Math.abs(vF)) : 0;
       this.forward = vF;
+      this.transfer(a, vF * this.yawRate, dt);
 
       if (this.drifting) {
         this.driftTime += dt;
@@ -624,15 +767,59 @@ export class Vehicle {
         else if (vF < 10) this.endDrift('slow');
       }
     } else {
-      // In the air: keep momentum, a little air control.
+      // In the air: keep momentum, a little air control. No extra air drag here: every ramp
+      // and gap is built for the v79 flight, so a jump lands where it always did.
       this.yawRate += (-steer * 0.5 - this.yawRate) * Math.min(1, dt * 3);
       this.heading += this.yawRate * dt;
       this.vel.multiplyScalar(1 - 0.02 * dt);
+      this.transfer(0, 0, dt);
       fx = Math.cos(this.heading);
       fz = -Math.sin(this.heading);
       this.forward = this.vel.x * fx + this.vel.y * fz;
       this.braking = false;
     }
+  }
+
+  step(dt, input, time) {
+    const P = this.params;
+    const track = this.track;
+    let pr = this.locate();
+    this.updateSurface();
+    const S = this.surf;
+    // The grip the driver feels through the wheel (surface, tyres, water, ice), over about
+    // half a second: drivers (ai.js) set their corner speeds by it.
+    this.gripFeel += (S.grip - this.gripFeel) * Math.min(1, dt * 2);
+    if (this.perfectT > 0) this.perfectT = Math.max(0, this.perfectT - dt);
+
+    const taps = input.nitroTaps;
+    for (let i = 0; i < taps.length; i++) this.tapNitro(taps[i]);
+    if (this.boostT > 0) {
+      this.boostT -= dt;
+      if (this.boostT <= 0) {
+        this.boostT = 0;
+        this.tier = 0;
+        this.canPulse = false;
+      }
+    }
+    this.addNitro(this.passiveNitro * dt);
+
+    let fx = Math.cos(this.heading);
+    let fz = -Math.sin(this.heading);
+    let vF = this.vel.x * fx + this.vel.y * fz;
+    const steer = input.steer;
+    // Analog brake (touch pedals) or a bool (keys, AI, the drift button).
+    const brake = input.brake === true ? 1 : +input.brake || 0;
+    this.brake = brake;
+
+    if (!this.airborne && !this.drifting && input.brakePressed && Math.abs(steer) > 0.25 && vF > 14) {
+      this.startDrift(Math.sign(steer));
+    }
+
+    // Tyres and engine on the ground, momentum in the air (their own method: a smaller step
+    // keeps the JIT inlining its helpers, so per-frame numbers are not boxed on the heap).
+    this.drive(dt, input, time, pr, steer, brake, vF);
+    fx = Math.cos(this.heading);
+    fz = -Math.sin(this.heading);
 
     // Integrate horizontal motion.
     this.pos.x += this.vel.x * dt;
@@ -650,7 +837,11 @@ export class Vehicle {
       // away from by more than a seam (the end of a ramp's side slope): it falls from there
       // instead of snapping down.
       const drop = predicted - ground;
-      if (drop > 0.03 && (this.vy > 1 || drop > SEAM.base + SEAM.grade * run)) {
+      // In a fork or merge zone the ground is the blend of two roads, and a car crossing it at
+      // an angle picks up a little vertical speed from the blend alone: there it only leaves the
+      // ground off a real edge, never off that (a 2-3 cm hop otherwise, C1).
+      const edge = drop > SEAM.base + SEAM.grade * run;
+      if (drop > 0.03 && (edge || (this.vy > 1 && !this.overlap))) {
         this.airborne = true;
         this.airTime = 0;
         if (this.drifting) this.endDrift('air');
