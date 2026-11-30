@@ -38,7 +38,7 @@ export const LEVEL_RANGE = {
 export const CHAPTER_LEVELS = {
   'emerald-coast': [0.0, 0.15],
   'alpine-summit': [0.5, 0.83],
-  'neon-city': [0.46, 0.86],
+  'neon-city': [0.52, 0.94],
 };
 // How the level climbs inside a chapter (an exponent on 0..1: > 1 keeps the start gentle).
 export const LEVEL_CURVE = 1.2;
@@ -52,8 +52,24 @@ export const BOSS_STEP = { 'emerald-coast': 0.23, 'alpine-summit': -0.38, 'neon-
 // A few stages are much harder than their place in the chapter says (a 30 s sprint from the
 // back of the grid, a field of the chapter's fastest cars): their level is moved by this much
 // so every stage stays winnable (tools/qa/raceSim.mjs: the average bot wins at least ~20% of
-// every stage, the good bot at least ~50%).
-export const STAGE_OFFSET = {};
+// every stage, the good bot at least ~50%). Three easy Neon stages go up a little so the late
+// band stays inside its 30-45% target.
+export const STAGE_OFFSET = {
+  'ec-11': -0.2,
+  'as-17': -0.255,
+  'as-19': -0.09,
+  'nc-01': 0.12,
+  'nc-04': -0.24,
+  'nc-05': 0.04,
+  'nc-06': 0.12,
+  'nc-09': -0.84,
+  'nc-11': -0.165,
+  'nc-14': -0.21,
+  'nc-15': -0.285,
+  'nc-17': -0.205,
+  'nc-19': -0.27,
+  'nc-20': -0.09,
+};
 export const MIN_LEVEL = -0.4;
 
 // 0..1 along the career: stage index over the last index.

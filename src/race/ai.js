@@ -176,7 +176,7 @@ export class AIDriver {
     if (!onTrail && !v.zone) {
       const ef = this._ef || (this._ef = {});
       track.frame(pr.s, ef);
-      const drift = v.vel.x * ef.rx + v.vel.y * ef.rz;
+      const drift = v.vel.x * ef.rx + v.vel.z * ef.rz;
       atEdge = Math.abs(pr.d + drift * 0.6) > track.halfWidth - 1.0 && drift * pr.d > 0;
     }
     if (atEdge) this.mistake = null;

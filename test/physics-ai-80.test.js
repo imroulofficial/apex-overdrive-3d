@@ -10,7 +10,7 @@ import { Vehicle, statsToParams, carParams, WEIGHT } from '../src/race/vehicle.j
 import { collideCars, boxContact, CONTACT } from '../src/race/contact.js';
 import { SURFACES, LOOSE, blendSurface, surfaceMix, roadsideMix } from '../src/race/surface.js';
 import { AIDriver, PERSONALITIES } from '../src/race/ai.js';
-import { stageLevel, levelProfile, CHAPTER_LEVELS } from '../src/race/difficulty.js';
+import { stageLevel, levelProfile, CHAPTER_LEVELS, STAGE_OFFSET } from '../src/race/difficulty.js';
 import { playerParams, rivalParams, rivalDriver } from '../src/race/grid.js';
 import { CAR_PHYSICS, TYRES, physicsFor } from '../src/data/carPhysics.js';
 import { CARS, carById } from '../src/data/cars.js';
@@ -299,11 +299,16 @@ test('every crew has all four personalities, every rival one', () => {
 });
 
 test('difficulty climbs through every chapter, from an easy start to a hard finale', () => {
+  // The chapter's own climb (STAGE_OFFSET moves a few stages that are harder or easier than
+  // their place says, for other reasons: the mode, the grid, the rivals' cars).
+  for (const [id, off] of Object.entries(STAGE_OFFSET)) {
+    assert.ok(STAGES.some((s) => s.stageId === id) && Math.abs(off) <= 0.9, id);
+  }
   for (const chapterId of Object.keys(CHAPTER_LEVELS)) {
     const stages = STAGES.filter((s) => s.chapterId === chapterId && RIVAL_SETS[s.rivalSet].rivals.length && s.gameMode !== 'BossDuel');
     let last = -1;
     for (const s of stages) {
-      const l = stageLevel(s, 0.5);
+      const l = stageLevel({ ...s, stageId: null }, 0.5);
       assert.ok(l >= last, `${s.stageId} ${l}`);
       last = l;
     }
