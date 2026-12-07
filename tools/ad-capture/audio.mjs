@@ -4,7 +4,7 @@
 //   PLAYWRIGHT_MODULE=… node tools/ad-capture/audio.mjs <shot…> [--dir ad-footage/raw] [--gain dB]
 //
 // For the 120 fps clip the log is in 120 fps frames, so the WAV runs at real time (5 s); its
-// slow-motion versions get the audio slowed with it (see finish.mjs).
+// half-speed version gets the audio slowed with it (see slowmo.mjs).
 import { createServer } from 'vite';
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -21,6 +21,21 @@ const arg = (name, fallback) => {
 const DIR = path.resolve(root, arg('dir', 'ad-footage/raw'));
 const GAIN = 10 ** (Number(arg('gain', 0)) / 20);
 const shots = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
+
+// The garage sends no car-mixer frames, so its track is the game's own garage sounds at the
+// shot's beats (shots.js garage.changes): the throttle stab of the headlight toggle (sfx.lights)
+// as it opens, a UI tap per paint change, a confirm on the rim change, a double blip to close.
+const EXTRA = {
+  garage: [
+    [0.15, { m: { type: 'rev', kind: 'stab' } }],
+    [0.55, { ui: 'tap' }],
+    [1.35, { ui: 'tap' }],
+    [2.1, { ui: 'confirm' }],
+    [2.75, { ui: 'tap' }],
+    [3.55, { ui: 'tap' }],
+    [4.1, { m: { type: 'rev', kind: 'double' } }],
+  ],
+};
 
 // 24-bit PCM WAV, stereo.
 function wav24(left, right, rate) {
@@ -61,6 +76,7 @@ try {
   await page.waitForFunction(() => window.__ready, null, { timeout: 120000 });
   for (const shot of shots) {
     const data = JSON.parse(await readFile(path.join(DIR, `${shot}.audio.json`), 'utf8'));
+    for (const [t, e] of EXTRA[shot] ?? []) data.log.push({ f: data.preFrames + Math.round(t * data.fps), ...e });
     const res = await page.evaluate((d) => window.__render(d), data);
     const f32 = (b) => new Float32Array(Uint8Array.from(Buffer.from(b, 'base64')).buffer);
     const left = f32(res.left);

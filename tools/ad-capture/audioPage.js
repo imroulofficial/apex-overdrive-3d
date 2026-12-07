@@ -4,6 +4,7 @@
 // logged message posted at its frame's time. Music stays off (the edit adds its own).
 import { createMixer } from '/src/audio/mixer.js';
 import { CarMixer } from '/src/audio/carMixer.js';
+import { ui } from '/src/audio/sfx.js';
 
 const SR = 48000;
 const LEAD = 0.5; // s of offline time before the first logged frame
@@ -21,6 +22,11 @@ async function render({ fps, frames, preFrames, log, tail = 0 }) {
   car.post({ type: 'engine', on: true });
   const byFrame = new Map();
   for (const e of log) {
+    // The game's own garage/UI one-shots (audio/sfx.js `ui`) are scheduled ahead on the clock.
+    if (e.ui) {
+      ui[e.ui](mix, LEAD + e.f / fps);
+      continue;
+    }
     if (!byFrame.has(e.f)) byFrame.set(e.f, []);
     byFrame.get(e.f).push(e);
   }
