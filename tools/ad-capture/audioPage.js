@@ -9,7 +9,7 @@ import { ui } from '/src/audio/sfx.js';
 const SR = 48000;
 const LEAD = 0.5; // s of offline time before the first logged frame
 
-async function render({ fps, frames, preFrames, log, tail = 0 }) {
+async function render({ fps, frames, preFrames, log, tail = 0, noEngine = false }) {
   const total = preFrames + frames;
   const seconds = LEAD + total / fps + tail + 0.5;
   const ac = new OfflineAudioContext(2, Math.ceil(seconds * SR), SR);
@@ -19,7 +19,7 @@ async function render({ fps, frames, preFrames, log, tail = 0 }) {
   await car.loaded;
   if (!car.live) throw new Error('car mixer did not load');
   // The race had started its engine before the log began.
-  car.post({ type: 'engine', on: true });
+  if (!noEngine) car.post({ type: 'engine', on: true });
   const byFrame = new Map();
   for (const e of log) {
     // The game's own garage/UI one-shots (audio/sfx.js `ui`) are scheduled ahead on the clock.
